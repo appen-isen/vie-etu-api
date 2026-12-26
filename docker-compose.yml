@@ -1,0 +1,42 @@
+# base de donnees locale pour le dev de vie-etu-api
+# fonctionne avec docker et podman :
+#   docker compose up -d
+#   podman compose up -d
+#   podman-compose up -d
+# chaque dev cree son .env.dev a partir de .env.example :
+#   cp .env.example .env.dev
+# puis lance avec :
+#   docker compose --env-file .env.dev up -d
+#   podman compose --env-file .env.dev up -d
+services:
+  db:
+    image: docker.io/library/postgres:16-alpine
+    container_name: vie-etu-db
+    restart: unless-stopped
+    env_file:
+      - .env.dev
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # interface graphique pour gerer la base : http://localhost:8081
+  adminer:
+    image: docker.io/library/adminer:latest
+    container_name: vie-etu-adminer
+    restart: unless-stopped
+    env_file:
+      - .env.dev
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${ADMINER_PORT:-8081}:8080"
+
+volumes:
+  db_data:

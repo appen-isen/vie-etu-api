@@ -30,6 +30,7 @@ vie-etu-api
 
 # env file
 .env
+.env.dev
 
 # Editor/IDE
 .idea/

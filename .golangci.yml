@@ -1,0 +1,30 @@
+# configuration golangci-lint v2 : https://golangci-lint.run
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck      # erreurs retournees non verifiees
+    - govet         # go vet
+    - staticcheck   # analyse statique (inclut gosimple)
+    - ineffassign   # affectations jamais lues
+    - unused        # code mort
+    - unconvert     # conversions inutiles
+    - misspell      # fautes d'orthographe anglaises
+    - revive        # regles de style (remplacement golint)
+    - gosec         # problemes de securite courants
+    - bodyclose     # corps de reponse HTTP non fermes
+    - noctx         # requetes HTTP sans contexte
+    - unparam       # parametres de fonctions inutilises
+  exclusions:
+    rules:
+      # gosec dans les tests : les URLs de fixture contiennent de faux
+      # identifiants (G101) et les timeouts ne s'appliquent pas aux tests
+      - path: _test\.go
+        linters:
+          - gosec
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

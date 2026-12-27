@@ -1,0 +1,30 @@
+basePath: /
+host: localhost:8080
+info:
+  contact: {}
+  description: API de vie-etu
+  title: Vie-Etu API
+  version: "1.0"
+paths:
+  /health:
+    get:
+      description: Verifie que l'API repond et que la base de donnees est joignable
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 'status'
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: 'status: db_unreachable'
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Sante de l'API
+      tags:
+      - health
+swagger: "2.0"

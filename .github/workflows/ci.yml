@@ -104,5 +104,8 @@ jobs:
           fi
           QUADLET_UNIT_DIRS="$PWD/deploy/quadlet" "$generator" -dryrun -user > /dev/null
           tunnel=$(mktemp -d)
-          cp deploy/quadlet/* deploy/quadlet-tunnel/* "$tunnel"
+          # Deux copies : la variante tunnel remplace studysen-caddy.container,
+          # ce que cp refuse dans une seule commande.
+          cp deploy/quadlet/* "$tunnel"
+          cp deploy/quadlet-tunnel/* "$tunnel"
           QUADLET_UNIT_DIRS="$tunnel" "$generator" -dryrun -user > /dev/null

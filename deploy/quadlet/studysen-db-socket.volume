@@ -1,0 +1,4 @@
+# Répertoire du socket PostgreSQL, partagé avec l'API et le migrateur : la base
+# n'écoute sur aucun réseau.
+[Volume]
+VolumeName=studysen-db-socket

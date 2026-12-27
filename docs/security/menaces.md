@@ -128,7 +128,12 @@ Risques restants : le courriel seul ne prouve pas le statut d'étudiant, les com
 | Transfert du mandat avec une session volée | Prise de contrôle de la plateforme | Authentification de moins de 5 minutes, successeur attesté, transaction unique et journalisée. Une Passkey reste à exiger. |
 | Campus ou rôle forgé dans une demande d'intégration | Club créé hors périmètre | Campus tiré de l'attestation, clés JSON exactes. Tester un `campus_id` refusé par le contrat. |
 | Usurpation d'IP derrière le proxy | Contournement des limites d'envoi | `X-Forwarded-For` lu seulement depuis les réseaux de `IAM_TRUSTED_PROXIES`, de droite à gauche. Tests unitaires de `clientIP`. |
-| Base exposée ou trafic SQL en clair | Fuite de données | Base non publiée, `pg_hba` limité au TLS et aux deux rôles, `verify-full` exigé. Test de fumée : connexion sans TLS refusée. |
+| Base exposée ou trafic SQL en clair | Fuite de données | Base sans interface réseau (`Network=none`, `listen_addresses` vide), jointe par un socket Unix partagé avec l'API et le migrateur seulement ; SCRAM pour les deux rôles applicatifs, `postgres` en *peer* uniquement, tout le reste refusé par `pg_hba`. Une base distante exigerait `sslmode=verify-full`. L'API refuse toute autre forme de `DATABASE_URL` en production (tests de configuration). Test de fumée : aucun port ouvert dans le conteneur, superutilisateur refusé depuis un autre UID. |
+| Accès au socket de la base depuis l'hôte | Contournement des rôles applicatifs | Seul root sur l'hôte peut lancer un conteneur sous l'UID `postgres` et utiliser l'authentification *peer* ; il contrôle déjà la machine. L'API et le migrateur tournent sous un UID distinct, sans capacité et avec `NoNewPrivileges`. |
+| Configuration forgée envoyée au serveur | Prise de contrôle de l'environnement de l'API | La clé SSH n'exécute que `studysen-deploy --config-stdin <version>` ; seules dix clés connues sont acceptées, sans caractère de contrôle, puis validées une à une avant toute écriture ; aucune valeur n'est affichée. Les mots de passe de la base et les clés IAM ne transitent jamais par GitHub. Tests : `tests/deploy/run.sh`. |
+| Fichiers de déploiement modifiés en transit | Unités ou scripts malveillants exécutés en root | Fichiers extraits de l'image de migration de la version, publiée par la pipeline avec attestation de provenance ; le redéploiement manuel vérifie l'attestation avant d'agir. |
+| Tag de version déplacé ou supprimé | Déploiement d'un code non revu | Règles GitHub : création réservée aux administrateurs, tags `v*` immuables ; la release exige un commit présent sur `master` et l'approbation de l'environnement `production`. |
+| Secrets générés à l'installation exposés | Fuite des mots de passe et clés | `install.sh` tire les secrets de `/dev/urandom`, les écrit par l'entrée standard en `0600` dans un répertoire `0700`, ne les affiche pas et ne les passe jamais en argument ; il ne remplace jamais un fichier existant. Tests : `tests/deploy/install.sh`. |
 | Conteneur compromis | Persistance ou mouvement latéral | Image distroless sans shell, utilisateur non root, système de fichiers en lecture seule, aucune capacité, mémoire et PID bornés. |
 
 ## Rôles contextualisés
@@ -150,3 +155,12 @@ Risques restants : le courriel seul ne prouve pas le statut d'étudiant, les com
 | Contournement de la modération | Contenu masqué republié ou modifié | Contenu masqué non modifiable et fermé aux interactions ; décisions journalisées. |
 | Modération abusive ou partiale | Censure, conflit d'intérêts | Périmètre limité au campus ou à la promotion, aucune décision sur son propre contenu ou son propre signalement, motif obligatoire, journal. Un recours reste à définir. |
 | Inondation ou harcèlement par signalements | Saturation, déni de service | Budgets horaires par compte, un signalement ouvert par contenu et par personne, fil paginé et borné. |
+
+## Sauvegardes et publication
+
+| Menace | Impact | Protection et preuve de recette |
+| --- | --- | --- |
+| Perte du serveur ou rançongiciel | Perte des données et des heures validées | Sauvegarde nocturne, copie hors serveur chiffrée par restic, rétention de 12 mois, restauration vérifiée chaque semaine sur une base sans réseau. |
+| Fuite d'une sauvegarde | Exposition de toutes les données personnelles | Archives locales en `0600`, chiffrement côté serveur avant l'envoi, mot de passe restic conservé hors du serveur. |
+| Archive corrompue découverte trop tard | Restauration impossible | Archive relue avant d'être conservée, restauration complète testée chaque semaine. |
+| Exposition directe du serveur | Attaques sur 80 et 443, IP connue | Variante Cloudflare Tunnel : aucun port entrant, origine masquée, WAF et anti-DDoS. En contrepartie, Cloudflare voit le trafic en clair : à valider au titre du RGPD. |

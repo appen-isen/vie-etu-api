@@ -27,6 +27,10 @@ ENTRYPOINT ["/usr/local/bin/studysen-api"]
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS migrate
 COPY --from=build /out/goose /usr/local/bin/goose
 COPY migrations /migrations
+# Fichiers de déploiement de la même version, extraits par studysen-deploy
+# (podman create puis podman cp) : jamais exécutés dans le conteneur.
+COPY deploy /bundle/deploy
+COPY scripts/roles.sql scripts/database.psql /bundle/scripts/
 ENV GOOSE_DRIVER=postgres GOOSE_MIGRATION_DIR=/migrations
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/goose"]

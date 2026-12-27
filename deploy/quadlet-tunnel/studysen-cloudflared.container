@@ -1,0 +1,24 @@
+# Connexion sortante vers Cloudflare : aucun port entrant n'est ouvert sur le
+# serveur. Le jeton du tunnel (TUNNEL_TOKEN) est dans cloudflared.env et le
+# nom d'hôte public pointe vers http://studysen-caddy:80.
+[Unit]
+Description=Studysen Cloudflare Tunnel
+Wants=studysen-caddy.service
+After=studysen-caddy.service
+
+[Container]
+ContainerName=studysen-cloudflared
+Image=docker.io/cloudflare/cloudflared:2026.12.0@sha256:a6be94f4f1c8099e26560097c16155037e23764ac60c1bfb1274a1bf3a01a096
+Network=studysen.network
+EnvironmentFile=/etc/studysen/cloudflared.env
+Exec=tunnel --no-autoupdate --metrics 127.0.0.1:20241 run
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

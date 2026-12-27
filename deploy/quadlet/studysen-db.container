@@ -1,4 +1,5 @@
-# PostgreSQL 16, joignable uniquement sur le réseau studysen et en TLS.
+# PostgreSQL 16, sans réseau : l'API et le migrateur le joignent par le socket
+# Unix du volume studysen-db-socket, avec un mot de passe SCRAM.
 # Les rôles studysen_migrator et studysen_api sont créés au premier démarrage
 # d'un volume vide par scripts/roles.sql et scripts/database.psql.
 [Unit]
@@ -7,13 +8,14 @@ Description=Studysen PostgreSQL
 [Container]
 ContainerName=studysen-db
 Image=docker.io/library/postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
-Network=studysen.network
+Network=none
 Volume=studysen-db.volume:/var/lib/postgresql/data
+Volume=studysen-db-socket.volume:/var/run/postgresql
 Volume=/etc/studysen/initdb:/docker-entrypoint-initdb.d:ro,Z
-Volume=/etc/studysen/pg:/etc/studysen/pg:ro,Z
+Volume=/etc/studysen/pg_hba.conf:/etc/studysen/pg_hba.conf:ro,Z
 EnvironmentFile=/etc/studysen/db.env
 Environment=POSTGRES_DB=studysen
-Exec=postgres -c ssl=on -c ssl_cert_file=/etc/studysen/pg/server.crt -c ssl_key_file=/etc/studysen/pg/server.key -c hba_file=/etc/studysen/pg/pg_hba.conf -c password_encryption=scram-sha-256
+Exec=postgres -c listen_addresses= -c hba_file=/etc/studysen/pg_hba.conf -c password_encryption=scram-sha-256
 HealthCmd=pg_isready -U postgres -d studysen
 HealthInterval=10s
 NoNewPrivileges=true

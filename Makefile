@@ -5,7 +5,7 @@ COMPOSE = CONTAINER_ENGINE=podman bash scripts/compose.sh -p studysen-dev
 GOOSE_TAGS = no_clickhouse no_mssql no_mysql no_sqlite3 no_ydb no_vertica no_libsql
 
 .PHONY: setup up down migrate status run mail seed purge db-shell db-ui context clean reset env
-.PHONY: tools build test test-integration vet fmt fmt-check lint docs coverage coverage-all security check image
+.PHONY: tools build test test-integration test-deploy vet fmt fmt-check lint docs coverage coverage-all security check image
 
 # --- Environnement de développement ---
 
@@ -85,6 +85,12 @@ test:
 test-integration:
 	bash tests/integration/run.sh
 
+# Scripts serveur (installation, déploiement, sauvegarde), avec des doublures de podman et systemctl.
+test-deploy:
+	bash tests/deploy/run.sh
+	bash tests/deploy/backup.sh
+	bash tests/deploy/install.sh
+
 vet:
 	go vet ./...
 
@@ -98,7 +104,7 @@ lint:
 	golangci-lint run --build-tags=integration ./...
 	staticcheck ./...
 	staticcheck -tests=false -checks=U1000 ./...
-	actionlint .github/workflows/ci.yml
+	actionlint
 
 docs:
 	go test -count=1 -run '^TestContract' ./tests/httpapi
@@ -118,6 +124,6 @@ security:
 	bash scripts/check-secrets.sh
 	bash tests/integration/secrets.sh
 
-check: fmt-check vet build test lint coverage security
+check: fmt-check vet build test test-deploy lint coverage security
 	go mod tidy -diff
 	go test -race ./...

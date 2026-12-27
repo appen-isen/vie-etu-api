@@ -5,7 +5,7 @@ COMPOSE = CONTAINER_ENGINE=podman bash scripts/compose.sh -p studysen-dev
 GOOSE_TAGS = no_clickhouse no_mssql no_mysql no_sqlite3 no_ydb no_vertica no_libsql
 
 .PHONY: setup up down migrate status run mail seed purge db-shell db-ui context clean reset env
-.PHONY: tools build test test-integration vet fmt fmt-check lint docs coverage coverage-all security check
+.PHONY: tools build test test-integration vet fmt fmt-check lint docs coverage coverage-all security check image
 
 # --- Environnement de développement ---
 
@@ -72,6 +72,12 @@ tools:
 
 build:
 	go build ./...
+
+# Images de production (API et migrateur), étiquetées par le commit courant.
+VERSION ?= $(shell git rev-parse --short HEAD)
+image:
+	podman build --target api -t localhost/studysen-api:$(VERSION) .
+	podman build --target migrate -t localhost/studysen-migrate:$(VERSION) .
 
 test:
 	go test ./...

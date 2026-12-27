@@ -1,0 +1,28 @@
+# Proxy public de l'API. STUDYSEN_DOMAIN est défini dans /etc/studysen/caddy.env.
+{
+	email {$ACME_EMAIL}
+}
+
+{$STUDYSEN_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 64KB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	# Sondes réservées à la supervision locale : jamais publiées sur Internet.
+	@probes path /health /live /dev/*
+	respond @probes 404
+	reverse_proxy studysen-api:8080 {
+		health_uri /live
+		health_interval 15s
+	}
+	log {
+		output stdout
+		format json
+	}
+}

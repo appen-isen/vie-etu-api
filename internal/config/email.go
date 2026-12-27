@@ -31,6 +31,10 @@ var pilotDomain = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.examp
 // Domaine réel : labels DNS valides, au moins un point.
 var relayDomain = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
+// Adresse d'expéditeur ASCII sans espace ni retour à la ligne : elle est
+// écrite telle quelle dans l'enveloppe et l'en-tête From.
+var senderAddress = regexp.MustCompile(`^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+
 // Origine HTTPS sans chemin ni requête, pour le lien de connexion.
 var linkOrigin = regexp.MustCompile(`^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$`)
 
@@ -65,6 +69,7 @@ func loadEmail(env string, file map[string]string) (*Email, error) {
 		allowed["IAM_SMTP_PASSWORD"] = true
 		allowed["IAM_LINK_ORIGIN"] = true
 		allowed["IAM_TRUSTED_PROXIES"] = true
+		allowed["IAM_SMTP_FROM"] = true
 	}
 	known := map[string]string{}
 	for key, val := range file {
@@ -164,6 +169,19 @@ func loadEmail(env string, file map[string]string) (*Email, error) {
 	}
 	out.SMTPHost, out.SMTPUser, out.SMTPPassword = host, user, password
 	out.SMTPPort = port
-	out.SMTPFrom = "no-reply@" + domains[0]
+	// L'expéditeur doit appartenir à un domaine authentifié auprès du relais
+	// (SPF, DKIM) : en production, il est explicite, jamais déduit des
+	// domaines étudiants.
+	from := value("IAM_SMTP_FROM", "")
+	if from == "" && env == "production" {
+		return nil, errors.New("IAM_SMTP_FROM requis en production")
+	}
+	if from == "" {
+		from = "no-reply@" + domains[0]
+	}
+	if len(from) > 254 || !senderAddress.MatchString(from) || (env == "production" && strings.HasSuffix(from, ".example.test")) {
+		return nil, errors.New("IAM_SMTP_FROM invalide")
+	}
+	out.SMTPFrom = from
 	return out, nil
 }

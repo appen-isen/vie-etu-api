@@ -74,7 +74,8 @@ production ; en production, seul l'environnement injecté compte, jamais
 | `IAM_SMTP_PORT` | 465 par défaut, TLS implicite, de 1 à 65535. |
 | `IAM_SMTP_USER` | Obligatoire. Identifiant du relais (pour Brevo : l'adresse du compte). |
 | `IAM_SMTP_PASSWORD` | Obligatoire. Pour Brevo : la clé SMTP du tableau de bord, jamais le mot de passe du compte. |
-| `IAM_DOMAINS` | Domaines réels acceptés (libellés DNS, au moins un point). Le premier domaine donne l'expéditeur `no-reply@<domaine>`, qui doit être validé chez le fournisseur. |
+| `IAM_DOMAINS` | Domaines réels acceptés pour les adresses étudiantes (libellés DNS, au moins un point). |
+| `IAM_SMTP_FROM` | Obligatoire en production. Adresse d'expéditeur sur un domaine authentifié chez le relais (SPF, DKIM), par exemple `no-reply@studysen.fr`. En développement, `no-reply@<premier domaine>` par défaut. |
 | `IAM_LINK_ORIGIN` | `https://login.studysen.example.test` par défaut. Origine HTTPS sans chemin pour le lien de connexion. |
 
 Lancement en développement : `IAM_EMAIL=smtp make run`. En production :
@@ -87,7 +88,7 @@ générer une clé SMTP (SMTP & API → SMTP), valider l'expéditeur
 `no-reply@<domaine>` et publier les enregistrements SPF, DKIM et DMARC
 fournis par Brevo sur le domaine. Le quota gratuit (300 courriels/jour)
 suffit au pilote. Le sujet devient « Connexion Studysen » et l'expéditeur
-`no-reply@<IAM_DOMAINS[0]>` ; le corps et les preuves sont inchangés.
+`IAM_SMTP_FROM` ; le corps et les preuves sont inchangés.
 
 ## Parcours HTTP
 

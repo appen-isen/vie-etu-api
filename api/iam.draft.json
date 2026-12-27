@@ -1,0 +1,787 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Studysen IAM — contrat de conception",
+    "version": "0.1.0-draft",
+    "description": "ADR 0005, pilote fictif. Opérations non implémentées et non publiées. Seul api/openapi.json décrit le serveur disponible. HTTPS obligatoire. Aucune preuve dans les URL, ni dans les journaux. Le serveur vérifie les permissions sur chaque ressource."
+  },
+  "servers": [
+    {
+      "url": "https://iam.example.invalid",
+      "description": "Adresse réservée à la lecture du contrat, sans service associé."
+    }
+  ],
+  "paths": {
+    "/v1/me/passkeys/registration/options": {
+      "post": {
+        "operationId": "beginPasskeyRegistration",
+        "summary": "Préparer l’enregistrement d’une Passkey",
+        "description": "Preuve récente obligatoire. Continuation limitée à la première clé ordinaire. Toute clé supplémentaire exige une clé existante avec UV.",
+        "security": [{"Session": []}, {"Continuation": [], "Initiator": []}],
+        "responses": {
+          "200": {
+            "description": "Création de clé découvrable. Délai WebAuthn en millisecondes et identifiant utilisateur opaque.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RegistrationOptions"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/passkeys/registration/verify": {
+      "post": {
+        "operationId": "finishPasskeyRegistration",
+        "summary": "Confirmer l’enregistrement d’une Passkey",
+        "description": "Revalider la preuve initiale et le compte. Vérifier la cérémonie et enregistrer une clé publique unique. Ne collecter aucune donnée biométrique.",
+        "security": [{"Session": []}, {"Continuation": [], "Initiator": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Registration"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Clé enregistrée. Identifiant de gestion distinct de la référence WebAuthn.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Passkey"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/auth/passkeys/options": {
+      "post": {
+        "operationId": "beginPasskeyAuthentication",
+        "summary": "Démarrer une connexion ou un renforcement",
+        "description": "Connexion découvrable sans adresse. Pour step_up, exiger un jeton d’accès valide lié à la même session, à l’action et à la cible. Refuser toute rétrogradation en login.",
+        "security": [{}, {"Session": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PasskeyIntent"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Demande d’assertion avec UV obligatoire. Délai en millisecondes.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AuthenticationOptions"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/auth/passkeys/verify": {
+      "post": {
+        "operationId": "finishPasskeyAuthentication",
+        "summary": "Vérifier une assertion WebAuthn",
+        "description": "Contrôler le but en base, le challenge, l’origine, le RP ID, la clé liée, la signature et UV. Pour step_up, exiger un jeton d’accès valide lié à la même session, à l’action et à la cible. Refuser toute rétrogradation en login.",
+        "security": [{}, {"Session": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PasskeyVerification"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Continuation après login ou autorisation à usage unique conservée côté serveur après step_up.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PasskeyResult"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/passkeys": {
+      "get": {
+        "operationId": "listMyPasskeys",
+        "summary": "Lister mes Passkeys",
+        "description": "Filtrer les clés actives par propriétaire avant pagination. Ne pas exposer les clés publiques ni les identifiants WebAuthn.",
+        "security": [{"Session": []}],
+        "parameters": [{"$ref": "#/components/parameters/Limit"}, {"$ref": "#/components/parameters/Cursor"}],
+        "responses": {
+          "200": {
+            "description": "Métadonnées par création décroissante puis identifiant.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Passkeys"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/passkeys/{id}": {
+      "delete": {
+        "operationId": "removeMyPasskey",
+        "summary": "Retirer une de mes Passkeys",
+        "description": "Exiger une Passkey récente avec UV. Protéger la dernière clé d’un compte privilégié, y compris face à deux retraits concurrents.",
+        "security": [{"Session": []}],
+        "parameters": [{"$ref": "#/components/parameters/ID"}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/auth/recovery-requests": {
+      "post": {
+        "operationId": "requestRecovery",
+        "summary": "Demander une récupération encadrée",
+        "description": "Ouverture différée jusqu’à validation du circuit humain. Aucun changement de clé, de mandat ou de session sur demande seule.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RecoveryRequest"}}}
+        },
+        "responses": {
+          "202": {
+            "description": "Demande reçue sans divulgation de l’existence du compte. Aucun corps.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/admin/users/{id}/suspensions": {
+      "post": {
+        "operationId": "suspendUser",
+        "summary": "Suspendre un compte",
+        "description": "Ouverture différée jusqu’à validation de l’autorité. Permission explicite et preuve Passkey UV récente liée à la cible. Suspension, révocation et audit atomiques.",
+        "security": [{"Session": []}],
+        "parameters": [{"$ref": "#/components/parameters/ID"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Suspension"}}}
+        },
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Session": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque",
+        "description": "Jeton d’accès de la session active. Vérifier compte, expiration, version de sécurité, révocation et périmètre à chaque requête."
+      },
+      "Continuation": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque",
+        "description": "Preuve courte liée au contexte. Autorise uniquement GET et PATCH /v1/me et GET /v1/campuses pour le pilote."
+      },
+      "Initiator": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Studysen-Context",
+        "description": "Secret initial de 32 octets en base64url sans remplissage. Vérifier son empreinte avec la continuation. Exclure ce champ des traces."
+      }
+    },
+    "parameters": {
+      "ID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Identifiant opaque dans la portée autorisée, jamais un secret.",
+        "schema": {"$ref": "#/components/schemas/ID"}
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Taille maximale de la page après filtrage par propriétaire.",
+        "required": false,
+        "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "description": "Curseur opaque renvoyé pour la même collection et le même compte.",
+        "required": false,
+        "schema": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_-]+$"}
+      }
+    },
+    "headers": {
+      "RequestID": {
+        "required": true,
+        "description": "Identifiant généré par le serveur pour cette requête.",
+        "schema": {"$ref": "#/components/schemas/RequestID"}
+      },
+      "NoStore": {
+        "required": true,
+        "description": "Interdiction de mise en cache des échanges IAM.",
+        "schema": {"type": "string", "const": "no-store"}
+      },
+      "RetryAfter": {
+        "required": true,
+        "description": "Secondes avant une nouvelle tentative.",
+        "schema": {"type": "integer", "minimum": 1}
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Corps ou paramètres invalides.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/Error"},
+                {
+                  "type": "object",
+                  "properties": {"code": {"type": "string", "enum": ["invalid_request"]}}
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Preuve absente, invalide, expirée ou rejouée. Réponse identique sans précision sur le compte.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"},
+          "WWW-Authenticate": {"required": true, "schema": {"type": "string", "const": "Bearer"}}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/Error"},
+                {"type": "object", "properties": {"code": {"type": "string", "enum": ["invalid_proof"]}}}
+              ]
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Action interdite ou authentification récente requise.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/Error"},
+                {
+                  "type": "object",
+                  "properties": {"code": {"type": "string", "enum": ["forbidden", "reauthentication_required"]}}
+                }
+              ]
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Ressource absente ou hors de la portée de l’appelant.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/Error"},
+                {"type": "object", "properties": {"code": {"type": "string", "enum": ["not_found"]}}}
+              ]
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Pseudonyme indisponible, état incompatible ou version obsolète.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/Error"},
+                {"type": "object", "properties": {"code": {"type": "string", "enum": ["conflict"]}}}
+              ]
+            }
+          }
+        }
+      },
+      "Limited": {
+        "description": "Limite atteinte indépendamment de l’existence du compte.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"},
+          "Retry-After": {"$ref": "#/components/headers/RetryAfter"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/Error"},
+                {"type": "object", "properties": {"code": {"type": "string", "enum": ["rate_limited"]}}}
+              ]
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "Dépendance indisponible. Aucun détail interne.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/Error"},
+                {"type": "object", "properties": {"code": {"type": "string", "enum": ["unavailable"]}}}
+              ]
+            }
+          }
+        }
+      },
+      "NoContent": {
+        "description": "Effet enregistré. Aucun corps de réponse.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        }
+      },
+      "TokenPair": {
+        "description": "Nouvelle paire de secrets, remise une seule fois après commit.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TokenPair"}}}
+      }
+    },
+    "schemas": {
+      "ID": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifiant public opaque sans signification métier."
+      },
+      "RequestID": {"type": "string", "pattern": "^[A-Z2-7]{26,}$"},
+      "Timestamp": {"type": "string", "format": "date-time", "pattern": "Z$", "description": "Instant UTC."},
+      "Bytes32": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$",
+        "description": "32 octets en base64url sans remplissage. Décodage canonique à vérifier côté serveur."
+      },
+      "Email": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 254,
+        "format": "email",
+        "pattern": "^[^\\s<>@\\x00-\\x1F\\x7F]+@[^\\s<>@\\x00-\\x1F\\x7F]+$",
+        "description": "Adresse simple. Domaine entier dans la liste autorisée. Uniquement des adresses fictives pour le pilote."
+      },
+      "ContinuationResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["continuation_token", "expires_at", "profile_required", "can_register_passkey"],
+        "properties": {
+          "continuation_token": {"$ref": "#/components/schemas/Bytes32"},
+          "expires_at": {"$ref": "#/components/schemas/Timestamp"},
+          "profile_required": {"type": "boolean"},
+          "can_register_passkey": {"type": "boolean"}
+        }
+      },
+      "TokenPair": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "access_token",
+          "refresh_token",
+          "access_expires_at",
+          "idle_expires_at",
+          "absolute_expires_at"
+        ],
+        "properties": {
+          "session_id": {"$ref": "#/components/schemas/ID"},
+          "access_token": {"$ref": "#/components/schemas/Bytes32"},
+          "refresh_token": {"$ref": "#/components/schemas/Bytes32"},
+          "access_expires_at": {"$ref": "#/components/schemas/Timestamp"},
+          "idle_expires_at": {"$ref": "#/components/schemas/Timestamp"},
+          "absolute_expires_at": {"$ref": "#/components/schemas/Timestamp"}
+        }
+      },
+      "Refresh": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["refresh_token"],
+        "properties": {"refresh_token": {"$ref": "#/components/schemas/Bytes32"}}
+      },
+      "SessionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "current", "last_active_at", "absolute_expires_at"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "current": {"type": "boolean"},
+          "last_active_at": {"$ref": "#/components/schemas/Timestamp"},
+          "absolute_expires_at": {"$ref": "#/components/schemas/Timestamp"}
+        }
+      },
+      "Sessions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/SessionSummary"}, "maxItems": 100},
+          "next_cursor": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_-]+$"}
+        }
+      },
+      "Passkey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "created_at", "last_used_at"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "created_at": {"$ref": "#/components/schemas/Timestamp"},
+          "last_used_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]}
+        }
+      },
+      "Passkeys": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/Passkey"}, "maxItems": 100},
+          "next_cursor": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_-]+$"}
+        }
+      },
+      "RecoveryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["email"],
+        "properties": {"email": {"$ref": "#/components/schemas/Email"}}
+      },
+      "Suspension": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reason_code", "expected_security_version"],
+        "properties": {
+          "reason_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Valeur dans la liste fermée à valider avant activation. Aucun commentaire libre."
+          },
+          "expected_security_version": {"type": "integer", "minimum": 1}
+        }
+      },
+      "RegistrationOptions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ceremony_id", "publicKey"],
+        "properties": {
+          "ceremony_id": {"$ref": "#/components/schemas/ID"},
+          "publicKey": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "challenge",
+              "rp",
+              "user",
+              "pubKeyCredParams",
+              "timeout",
+              "authenticatorSelection",
+              "attestation",
+              "excludeCredentials"
+            ],
+            "properties": {
+              "challenge": {"$ref": "#/components/schemas/Bytes32"},
+              "rp": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "name"],
+                "properties": {
+                  "id": {"type": "string", "minLength": 1, "maxLength": 253, "format": "hostname"},
+                  "name": {"type": "string", "minLength": 1, "maxLength": 128}
+                }
+              },
+              "user": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "name", "displayName"],
+                "properties": {
+                  "id": {"type": "string", "minLength": 1, "maxLength": 86, "pattern": "^[A-Za-z0-9_-]+$"},
+                  "name": {"type": "string", "minLength": 1, "maxLength": 128},
+                  "displayName": {"type": "string", "minLength": 1, "maxLength": 128}
+                }
+              },
+              "pubKeyCredParams": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["type", "alg"],
+                  "properties": {"type": {"type": "string", "const": "public-key"}, "alg": {"type": "integer"}}
+                },
+                "maxItems": 16,
+                "minItems": 1
+              },
+              "timeout": {"type": "integer", "minimum": 1},
+              "authenticatorSelection": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["residentKey", "userVerification"],
+                "properties": {
+                  "residentKey": {"type": "string", "const": "required"},
+                  "userVerification": {"type": "string", "const": "required"}
+                }
+              },
+              "attestation": {"type": "string", "const": "none"},
+              "excludeCredentials": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["type", "id"],
+                  "properties": {
+                    "type": {"type": "string", "const": "public-key"},
+                    "id": {"type": "string", "minLength": 1, "maxLength": 1364, "pattern": "^[A-Za-z0-9_-]+$"},
+                    "transports": {
+                      "type": "array",
+                      "items": {"type": "string", "minLength": 1, "maxLength": 32},
+                      "maxItems": 8
+                    }
+                  }
+                },
+                "maxItems": 64
+              }
+            }
+          }
+        }
+      },
+      "Registration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ceremony_id", "credential"],
+        "properties": {
+          "ceremony_id": {"$ref": "#/components/schemas/ID"},
+          "credential": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "id", "rawId", "response", "clientExtensionResults"],
+            "properties": {
+              "type": {"type": "string", "const": "public-key"},
+              "id": {"type": "string", "minLength": 1, "maxLength": 1364, "pattern": "^[A-Za-z0-9_-]+$"},
+              "rawId": {"type": "string", "minLength": 1, "maxLength": 1364, "pattern": "^[A-Za-z0-9_-]+$"},
+              "response": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["clientDataJSON", "attestationObject"],
+                "properties": {
+                  "clientDataJSON": {"type": "string", "minLength": 1, "maxLength": 16384, "pattern": "^[A-Za-z0-9_-]+$"},
+                  "attestationObject": {"type": "string", "minLength": 1, "maxLength": 131072, "pattern": "^[A-Za-z0-9_-]+$"},
+                  "transports": {
+                    "type": "array",
+                    "items": {"type": "string", "minLength": 1, "maxLength": 32},
+                    "maxItems": 8
+                  },
+                  "authenticatorData": {"type": "string", "minLength": 1, "maxLength": 16384, "pattern": "^[A-Za-z0-9_-]+$"},
+                  "publicKey": {"type": "string", "minLength": 1, "maxLength": 16384, "pattern": "^[A-Za-z0-9_-]+$"},
+                  "publicKeyAlgorithm": {"type": "integer"}
+                }
+              },
+              "clientExtensionResults": {"type": "object", "additionalProperties": false, "properties": {}},
+              "authenticatorAttachment": {"type": "string", "enum": ["platform", "cross-platform"]}
+            }
+          }
+        }
+      },
+      "PasskeyIntent": {
+        "description": "Connexion découvrable ou renforcement. Le second cas exige une session. La cible et le droit sont vérifiés côté serveur.",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["purpose", "context_hash"],
+            "properties": {
+              "purpose": {"type": "string", "const": "login"},
+              "context_hash": {"$ref": "#/components/schemas/Bytes32"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["purpose", "action", "target_id"],
+            "properties": {
+              "purpose": {"type": "string", "const": "step_up"},
+              "action": {
+                "type": "string",
+                "enum": ["sessions.revoke_all", "passkeys.register", "passkeys.delete", "users.suspend"]
+              },
+              "target_id": {"$ref": "#/components/schemas/ID"}
+            }
+          }
+        ]
+      },
+      "AuthenticationOptions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ceremony_id", "publicKey"],
+        "properties": {
+          "ceremony_id": {"$ref": "#/components/schemas/ID"},
+          "publicKey": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["challenge", "rpId", "userVerification", "timeout"],
+            "properties": {
+              "challenge": {"$ref": "#/components/schemas/Bytes32"},
+              "rpId": {"type": "string", "minLength": 1, "maxLength": 253, "format": "hostname"},
+              "userVerification": {"type": "string", "const": "required"},
+              "timeout": {"type": "integer", "minimum": 1}
+            }
+          }
+        }
+      },
+      "Assertion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "id", "rawId", "response", "clientExtensionResults"],
+        "properties": {
+          "type": {"type": "string", "const": "public-key"},
+          "id": {"type": "string", "minLength": 1, "maxLength": 1364, "pattern": "^[A-Za-z0-9_-]+$"},
+          "rawId": {"type": "string", "minLength": 1, "maxLength": 1364, "pattern": "^[A-Za-z0-9_-]+$"},
+          "response": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["clientDataJSON", "authenticatorData", "signature", "userHandle"],
+            "properties": {
+              "clientDataJSON": {"type": "string", "minLength": 1, "maxLength": 16384, "pattern": "^[A-Za-z0-9_-]+$"},
+              "authenticatorData": {"type": "string", "minLength": 1, "maxLength": 16384, "pattern": "^[A-Za-z0-9_-]+$"},
+              "signature": {"type": "string", "minLength": 1, "maxLength": 16384, "pattern": "^[A-Za-z0-9_-]+$"},
+              "userHandle": {"type": "string", "minLength": 1, "maxLength": 86, "pattern": "^[A-Za-z0-9_-]+$"}
+            }
+          },
+          "clientExtensionResults": {"type": "object", "additionalProperties": false, "properties": {}},
+          "authenticatorAttachment": {"type": "string", "enum": ["platform", "cross-platform"]}
+        }
+      },
+      "PasskeyVerification": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["purpose", "ceremony_id", "context_secret", "credential"],
+            "properties": {
+              "purpose": {"type": "string", "const": "login"},
+              "ceremony_id": {"$ref": "#/components/schemas/ID"},
+              "context_secret": {"$ref": "#/components/schemas/Bytes32"},
+              "credential": {"$ref": "#/components/schemas/Assertion"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["purpose", "ceremony_id", "credential"],
+            "properties": {
+              "purpose": {"type": "string", "const": "step_up"},
+              "ceremony_id": {"$ref": "#/components/schemas/ID"},
+              "credential": {"$ref": "#/components/schemas/Assertion"}
+            }
+          }
+        ]
+      },
+      "PasskeyResult": {
+        "oneOf": [
+          {"$ref": "#/components/schemas/ContinuationResult"},
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["purpose", "expires_at"],
+            "properties": {
+              "purpose": {"type": "string", "const": "step_up"},
+              "expires_at": {"$ref": "#/components/schemas/Timestamp"}
+            }
+          }
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "request_id"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "invalid_request",
+              "invalid_proof",
+              "forbidden",
+              "reauthentication_required",
+              "not_found",
+              "conflict",
+              "rate_limited",
+              "unavailable"
+            ]
+          },
+          "request_id": {"$ref": "#/components/schemas/RequestID"}
+        }
+      }
+    }
+  }
+}

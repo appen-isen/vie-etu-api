@@ -1,0 +1,7 @@
+-- Les droits et paramètres propres à la base ne suivent pas une restauration
+-- sans --create. DBNAME désigne la cible de la connexion psql courante.
+\set ON_ERROR_STOP on
+REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC;
+GRANT CONNECT, CREATE ON DATABASE :"DBNAME" TO studysen_migrator;
+GRANT CONNECT ON DATABASE :"DBNAME" TO studysen_api;
+ALTER ROLE studysen_api IN DATABASE :"DBNAME" SET search_path = studysen;

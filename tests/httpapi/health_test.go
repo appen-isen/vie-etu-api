@@ -9,12 +9,18 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"appen/vie-etu-api/internal/httpapi"
 )
 
 type stubPinger struct{ err error }
 
 func (s stubPinger) Ping(context.Context) error { return s.err }
+
+func (s stubPinger) Begin(context.Context) (pgx.Tx, error) {
+	return nil, errors.New("base indisponible")
+}
 
 func TestHealthHandler(t *testing.T) {
 	cases := []struct {

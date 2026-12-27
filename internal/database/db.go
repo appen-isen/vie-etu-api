@@ -36,6 +36,8 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 			AND NOT has_table_privilege(to_regclass('studysen.sessions'), 'DELETE,TRUNCATE')
 			AND NOT has_table_privilege(to_regclass('studysen.hour_ledger'), 'UPDATE,DELETE,TRUNCATE')
 			AND NOT has_table_privilege(to_regclass('studysen.school_agents'), 'INSERT,UPDATE,DELETE')
+			AND has_table_privilege(to_regclass('studysen.posts'), 'SELECT')
+			AND NOT has_table_privilege(to_regclass('studysen.social_events'), 'UPDATE,DELETE,TRUNCATE')
 		)`
 	var allowed bool
 	if err := pool.QueryRow(ctx, checkRole).Scan(&allowed); err != nil {

@@ -1,4 +1,4 @@
-// Package httpapi contient les handlers HTTP de l'API.
+// Package httpapi regroupe les handlers HTTP de l'API.
 package httpapi
 
 import (
@@ -8,49 +8,37 @@ import (
 	"time"
 )
 
-// Pinger permet de tester /health sans vraie base de donnees.
-// *pgxpool.Pool l'implemente nativement.
+// Pinger vérifie la disponibilité de PostgreSQL dans le délai de la requête.
 type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// envLabel traduit le code technique (dev/production) en libelle lisible.
-func envLabel(env string) string {
-	switch env {
-	case "dev":
-		return "developpement"
-	default:
-		return env
-	}
+func live(w http.ResponseWriter, _ *http.Request) {
+	writeStatus(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// HealthHandler repond 200 {"status":"ok","environnement":"developpement"}
-// si la base est joignable, 503 {"status":"db_unreachable",...} sinon.
-//
-//	@Summary		Sante de l'API
-//	@Description	Verifie que l'API repond et que la base de donnees est joignable
-//	@Tags			health
-//	@Produce		json
-//	@Success		200	{object}	map[string]string	"status: ok, environnement: developpement|production"
-//	@Failure		503	{object}	map[string]string	"status: db_unreachable"
-//	@Router			/health [get]
+// HealthHandler conserve le contrat historique de disponibilité de l'API.
 func HealthHandler(db Pinger, env string) http.HandlerFunc {
+	if env == "dev" {
+		env = "developpement"
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 
-		status := "ok"
-		code := http.StatusOK
+		status, code := "ok", http.StatusOK
 		if err := db.Ping(ctx); err != nil {
-			status = "db_unreachable"
-			code = http.StatusServiceUnavailable
+			status, code = "db_unreachable", http.StatusServiceUnavailable
 		}
+		writeStatus(w, code, map[string]string{"status": status, "environnement": env})
+	}
+}
 
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(code)
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"status":        status,
-			"environnement": envLabel(env),
-		})
+func writeStatus(w http.ResponseWriter, code int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		logWriteError(w)
 	}
 }

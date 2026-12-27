@@ -6,8 +6,6 @@
 
 API de la plateforme de vie étudiante Studysen, portée par le club APPEN de l'ISEN Ouest. Elle sert l'application mobile : clubs, adhésions, réseau social et validation des heures d'engagement, avec une connexion indépendante de WebAurion.
 
-> MVP de démonstration, avec données fictives uniquement. Ce n'est pas un service de production homologué.
-
 ## Fonctionnalités
 
 | Domaine | En bref | Détails |

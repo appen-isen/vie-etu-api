@@ -1,0 +1,4 @@
+# Réseau privé des conteneurs Studysen. Seul Caddy publie des ports.
+[Network]
+NetworkName=studysen
+Subnet=10.89.40.0/24

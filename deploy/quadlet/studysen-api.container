@@ -1,0 +1,28 @@
+# API Studysen. Non publiée : Caddy la joint sur le réseau studysen.
+[Unit]
+Description=Studysen API
+Requires=studysen-migrate.service
+After=studysen-migrate.service
+
+[Container]
+ContainerName=studysen-api
+Image=localhost/studysen-api:VERSION
+Network=studysen.network
+EnvironmentFile=/etc/studysen/api.env
+# Autorité privée de PostgreSQL, ajoutée aux autorités publiques du système
+# (nécessaires au relais SMTP).
+Environment=SSL_CERT_DIR=/etc/studysen/tls
+Volume=/etc/studysen/tls:/etc/studysen/tls:ro,Z
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+PodmanArgs=--memory=256m --pids-limit=256
+
+[Service]
+Restart=always
+RestartSec=5
+# L'API vide ses requêtes en 10 s au plus sur SIGTERM.
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

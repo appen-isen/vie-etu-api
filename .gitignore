@@ -28,10 +28,20 @@ go.work.sum
 vie-etu-api
 
 
-# env file
+# Seul le modèle à la racine peut être publié.
 .env
-.env.dev
+.env.*
+!/.env.example
+/.tools/
+
+# Outillage local des agents (skills installés via npm)
+package.json
+package-lock.json
+skills-lock.json
+node_modules
 
 # Editor/IDE
 .idea/
 .vscode/
+.agents/
+AGENTS.md

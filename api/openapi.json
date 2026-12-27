@@ -1,0 +1,3216 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Studysen API",
+    "version": "1.9.0",
+    "description": "Sondes, profils, clubs et demandes d'adhésion, missions et heures, pilote IAM. Connexion par courriel (Mailpit en développement, relais SMTP en production), sessions à jetons opaques renouvelables."
+  },
+  "tags": [
+    {"name": "sondes", "description": "Sondes de disponibilité du processus et de la base."},
+    {"name": "profils", "description": "Profils étudiants, annuaire et affiliations."},
+    {"name": "clubs", "description": "Annuaire des clubs et demandes d'adhésion."},
+    {"name": "heures", "description": "Missions, déclarations d'heures, prévalidation, approbation et registre."},
+    {"name": "social", "description": "Publications, commentaires, réactions, signalements et modération."},
+    {"name": "administration", "description": "Administration globale APPEN : intégration et désactivation des clubs, transfert du mandat."},
+    {"name": "auth", "description": "Preuves par courriel, ouverture, renouvellement et fermeture des sessions."}
+  ],
+  "paths": {
+    "/live": {
+      "get": {
+        "operationId": "live",
+        "tags": ["sondes"],
+        "summary": "Vérifier le processus HTTP",
+        "responses": {
+          "200": {
+            "description": "Disponible",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status"],
+                  "properties": {"status": {"type": "string", "const": "ok"}}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "tags": ["sondes"],
+        "summary": "Vérifier la disponibilité de PostgreSQL en deux secondes maximum",
+        "responses": {
+          "200": {
+            "description": "Disponible",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status", "environnement"],
+                  "properties": {
+                    "status": {"type": "string", "const": "ok"},
+                    "environnement": {"type": "string", "enum": ["developpement", "production"]}
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Base indisponible ou délai dépassé",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status", "environnement"],
+                  "properties": {
+                    "status": {"type": "string", "const": "db_unreachable"},
+                    "environnement": {"type": "string", "enum": ["developpement", "production"]}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "operationId": "getMyProfile",
+        "tags": ["profils"],
+        "summary": "Consulter mon profil et mon état d’inscription",
+        "description": "Les données déclarées et la dernière affiliation vérifiée active sont distinctes.",
+        "security": [{"Session": []}, {"Continuation": [], "Initiator": []}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Profile"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "patch": {
+        "operationId": "updateMyProfile",
+        "tags": ["profils"],
+        "summary": "Compléter ou modifier mon profil",
+        "description": "La visibilité concerne les étudiants vérifiés du même campus. Les noms et la promotion restent privés par défaut. Une nouvelle déclaration remplace la précédente sans modifier l’affiliation vérifiée. Après la création du profil, la continuation autorise uniquement la modification du pseudo.",
+        "security": [{"Session": []}, {"Continuation": [], "Initiator": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProfileUpdate"}}}
+        },
+        "responses": {
+          "200": {"$ref": "#/components/responses/Profile"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteMyAccount",
+        "tags": ["profils"],
+        "summary": "Supprimer mon compte",
+        "description": "Confirmation et authentification de moins de cinq minutes. Effacement des données du compte, conservation du journal restreint.",
+        "security": [{"Session": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Confirmation"}}}
+        },
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/deactivation": {
+      "post": {
+        "operationId": "deactivateMyAccount",
+        "tags": ["profils"],
+        "summary": "Désactiver mon compte",
+        "description": "Confirmation et authentification de moins de cinq minutes. Révocation de toutes les sessions. Le pseudo reste réservé.",
+        "security": [{"Session": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Confirmation"}}}
+        },
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/campuses": {
+      "get": {
+        "operationId": "listCampuses",
+        "tags": ["profils"],
+        "summary": "Lister les campus et leurs promotions",
+        "description": "Accessible pendant l’inscription. Ce référentiel ne prouve aucune affiliation.",
+        "security": [{"Session": []}, {"Continuation": [], "Initiator": []}],
+        "responses": {
+          "200": {
+            "description": "Référentiels disponibles.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Campuses"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/students": {
+      "get": {
+        "operationId": "searchStudents",
+        "tags": ["profils"],
+        "summary": "Rechercher les profils visibles",
+        "description": "Profil complet et affiliation vérifiée requis. Filtrage par campus avant pagination, par UUID croissant. Reprendre avec le même préfixe.",
+        "security": [{"Session": []}],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Préfixe de pseudo, sans distinction de casse.",
+            "schema": {"$ref": "#/components/schemas/Pseudonym"}
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Dernier identifiant renvoyé.",
+            "schema": {"$ref": "#/components/schemas/ID"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page de profils visibles. items est vide si aucun résultat.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Students"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/students/{id}": {
+      "get": {
+        "operationId": "getStudent",
+        "tags": ["profils"],
+        "summary": "Lire une fiche étudiante visible",
+        "description": "Mêmes permissions et projection que la recherche. Les données privées restent absentes.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "200": {
+            "description": "Profil visible.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Student"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/clubs": {
+      "get": {
+        "operationId": "listClubs",
+        "tags": ["clubs"],
+        "summary": "Lister l'annuaire des clubs",
+        "description": "Accessible à toute session active, même avant la fin de l'inscription. my_request_status et my_role décrivent le lecteur pour chaque club.",
+        "security": [{"Session": []}],
+        "responses": {
+          "200": {
+            "description": "Annuaire des clubs.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Clubs"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/clubs/{id}": {
+      "patch": {
+        "operationId": "updateClub",
+        "tags": ["clubs"],
+        "summary": "Modifier la fiche du club",
+        "description": "Réservé au président d'un club actif. Logo, description et activité ; le nom reste celui accepté par APPEN. Modification journalisée.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubUpdate"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Fiche mise à jour.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubDetail"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "get": {
+        "operationId": "getClub",
+        "tags": ["clubs"],
+        "summary": "Lire la fiche d'un club et son équipe officielle",
+        "description": "L'équipe officielle regroupe tous les rôles de bureau en cours de mandat (président, vice-président, secrétaire, trésorier, responsables). Les noms ne sont exposés que si le titulaire les a rendus visibles.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "200": {
+            "description": "Fiche du club avec son équipe et la dernière demande du lecteur.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubDetail"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/clubs/{id}/requests": {
+      "get": {
+        "operationId": "listClubRequests",
+        "tags": ["clubs"],
+        "summary": "Lister les demandes d'adhésion du club",
+        "description": "Réservé aux rôles disposant de club.memberships.review (président, vice-président, secrétaire). Le candidat est projeté selon ses paramètres de visibilité.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "200": {
+            "description": "Demandes du club, récentes d'abord.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubQueue"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "operationId": "createClubRequest",
+        "tags": ["clubs"],
+        "summary": "Déposer une demande d'adhésion",
+        "description": "Profil complété et affiliation vérifiée requis. Une seule demande ouverte par club et par étudiant ; une nouvelle demande reste possible après refus ou retrait. Ne pas réessayer à l'aveugle : une demande ouverte existante est refusée.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestCreate"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Demande créée en attente.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubRequest"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/club-requests": {
+      "get": {
+        "operationId": "listMyClubRequests",
+        "tags": ["clubs"],
+        "summary": "Lister mes demandes d'adhésion",
+        "description": "Historique complet du titulaire, demandes récentes d'abord.",
+        "security": [{"Session": []}],
+        "responses": {
+          "200": {
+            "description": "Demandes du titulaire.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubRequests"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/club-requests/{id}": {
+      "patch": {
+        "operationId": "replyClubRequest",
+        "tags": ["clubs"],
+        "summary": "Répondre à une demande de précisions",
+        "description": "Réservé aux demandes en info_requested. Le message est remplacé et la demande repasse en attente ; la note de l'équipe est conservée comme contexte.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestReply"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Demande de nouveau en attente.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubRequest"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/club-requests/{id}/withdrawal": {
+      "post": {
+        "operationId": "withdrawClubRequest",
+        "tags": ["clubs"],
+        "summary": "Retirer ma demande ouverte",
+        "description": "Réservé aux demandes pending ou info_requested. L'historique est conservé.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/club-requests/{id}/decision": {
+      "post": {
+        "operationId": "decideClubRequest",
+        "tags": ["clubs"],
+        "summary": "Décider d'une demande d'adhésion",
+        "description": "Réservé aux rôles disposant de club.memberships.review dans le club concerné. accept crée l'adhésion dans la même transaction que la décision. refuse et info exigent un motif dans note.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestDecision"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Demande mise à jour, vue équipe.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubQueueItem"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/clubs/{id}/missions": {
+      "get": {
+        "operationId": "listClubMissions",
+        "tags": ["heures"],
+        "summary": "Lister les missions du club",
+        "description": "Réservé aux rôles disposant de club.missions.assign (président, vice-président, responsable d'activité).",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "200": {
+            "description": "Missions du club, récentes d'abord.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Missions"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "operationId": "assignMission",
+        "tags": ["heures"],
+        "summary": "Attribuer une mission",
+        "description": "Réservé aux rôles disposant de club.missions.assign dans un club actif (404 si le club est désactivé). L'attributaire doit être membre actif du club. Le volume de référence est indicatif : seules les minutes approuvées par l'administration sont créditées.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MissionCreate"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Mission attribuée.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Mission"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/missions": {
+      "get": {
+        "operationId": "listMyMissions",
+        "tags": ["heures"],
+        "summary": "Lister mes missions",
+        "description": "Missions attribuées au titulaire, tous clubs confondus, avec la déclaration en cours éventuelle.",
+        "security": [{"Session": []}],
+        "responses": {
+          "200": {
+            "description": "Missions du titulaire.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Missions"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/missions/{id}/declarations": {
+      "post": {
+        "operationId": "declareHours",
+        "tags": ["heures"],
+        "summary": "Déclarer mes heures sur une mission",
+        "description": "Réservé à l'attributaire, toujours membre du club. Une seule déclaration vivante par mission ; un refus ou une annulation libère la mission. Une mission d'un tiers est introuvable.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeclarationInput"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Déclaration soumise au club.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Declaration"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/hour-declarations/{id}": {
+      "patch": {
+        "operationId": "resubmitHours",
+        "tags": ["heures"],
+        "summary": "Corriger une déclaration retournée",
+        "description": "Réservé au titulaire d'une déclaration returned. Elle repasse en submitted ; l'historique conserve les revues précédentes.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeclarationInput"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Déclaration de nouveau soumise.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Declaration"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/hour-declarations/{id}/cancellation": {
+      "post": {
+        "operationId": "cancelHours",
+        "tags": ["heures"],
+        "summary": "Annuler ma déclaration",
+        "description": "Réservé au titulaire, avant approbation (submitted, prevalidated ou returned).",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/hours": {
+      "get": {
+        "operationId": "getMyHours",
+        "tags": ["heures"],
+        "summary": "Tableau de bord de mes heures",
+        "description": "acquired_minutes est la somme du registre (crédits et ajustements). pending_minutes regroupe les déclarations submitted et prevalidated : une prévalidation n'est pas un crédit.",
+        "security": [{"Session": []}],
+        "responses": {
+          "200": {
+            "description": "Heures acquises, en attente et historique.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HourDashboard"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/clubs/{id}/hour-declarations": {
+      "get": {
+        "operationId": "listClubDeclarations",
+        "tags": ["heures"],
+        "summary": "File de prévalidation du club",
+        "description": "Réservé au président du club et aux valideurs qu'il a délégués. 200 déclarations au plus, les plus anciennes d'abord.",
+        "security": [{"Session": []}],
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}},
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["submitted", "prevalidated", "approved", "returned", "refused", "cancelled"],
+              "default": "submitted"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Déclarations du club dans l'état demandé.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeclarationQueue"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/hour-declarations/{id}/prevalidation": {
+      "post": {
+        "operationId": "prevalidateHours",
+        "tags": ["heures"],
+        "summary": "Prévalider, retourner ou refuser une déclaration",
+        "description": "Réservé au président du club et à ses valideurs délégués, jamais sur sa propre déclaration. return et refuse exigent un motif. Aucune minute n'est créditée.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubReview"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Déclaration revue par le club.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeclarationQueueItem"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/school/hour-declarations": {
+      "get": {
+        "operationId": "listSchoolDeclarations",
+        "tags": ["heures"],
+        "summary": "File de l'administration scolaire",
+        "description": "Réservé aux agents de l'administration scolaire, limité à leurs campus. Les déclarations de l'agent lui-même sont exclues. 200 au plus, les plus anciennes d'abord.",
+        "security": [{"Session": []}],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "string", "enum": ["prevalidated", "approved"], "default": "prevalidated"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Déclarations des campus de l'agent.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeclarationQueue"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/hour-declarations/{id}/approval": {
+      "post": {
+        "operationId": "approveHours",
+        "tags": ["heures"],
+        "summary": "Approuver, retourner ou refuser une déclaration prévalidée",
+        "description": "Réservé à un agent scolaire du campus du club, distinct du déclarant et du valideur du club. approve crédite les minutes déclarées une seule fois dans la même transaction ; une seconde approbation est refusée. return et refuse exigent un motif.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SchoolReview"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Décision administrative enregistrée.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeclarationQueueItem"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/hour-declarations/{id}/adjustments": {
+      "post": {
+        "operationId": "adjustHours",
+        "tags": ["heures"],
+        "summary": "Ajuster le crédit d'une déclaration approuvée",
+        "description": "Réservé à un agent scolaire du campus, distinct du déclarant et du valideur du club. Ajoute une écriture motivée au registre sans modifier l'historique ; le solde de la déclaration reste positif ou nul.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdjustmentInput"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Ajustement enregistré.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeclarationQueueItem"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/clubs/{id}/hour-validators": {
+      "get": {
+        "operationId": "listHourValidators",
+        "tags": ["heures"],
+        "summary": "Lister les valideurs délégués du club",
+        "description": "Réservé au président du club et à ses valideurs délégués.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "200": {
+            "description": "Délégations actives.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HourValidators"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/clubs/{id}/hour-validators/{user}": {
+      "put": {
+        "operationId": "grantHourValidator",
+        "tags": ["heures"],
+        "summary": "Déléguer la prévalidation à un membre",
+        "description": "Réservé au président du club. Le délégué doit être membre du club et distinct du président. Idempotent ; journalisé.",
+        "security": [{"Session": []}],
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}},
+          {"name": "user", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Délégation active.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HourValidator"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "operationId": "revokeHourValidator",
+        "tags": ["heures"],
+        "summary": "Révoquer une délégation",
+        "description": "Réservé au président du club. Journalisé ; l'historique est conservé.",
+        "security": [{"Session": []}],
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}},
+          {"name": "user", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}
+        ],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/auth/sessions": {
+      "post": {
+        "operationId": "createSession",
+        "tags": ["auth"],
+        "summary": "Finaliser une connexion",
+        "description": "Échange la continuation obtenue après la preuve e-mail, accompagnée du secret de l'appareil initiateur, contre une session. Exige un profil complété. La continuation est consommée : une seule session par preuve. Une attestation reste nécessaire pour les droits étudiants.",
+        "security": [{"Continuation": [], "Initiator": []}],
+        "responses": {
+          "201": {
+            "description": "Session ouverte. Conserver le jeton de renouvellement dans le stockage sécurisé du système (Keychain, Keystore).",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TokenPair"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/auth/sessions/refresh": {
+      "post": {
+        "operationId": "refreshSession",
+        "tags": ["auth"],
+        "summary": "Renouveler les deux jetons",
+        "description": "Rotation atomique : l'ancien jeton de renouvellement devient inutilisable. Présenter un jeton déjà consommé révoque toute la session. Le client sérialise les renouvellements. L'échéance absolue n'est jamais prolongée.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Refresh"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Nouvelle paire de jetons.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TokenPair"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/sessions": {
+      "get": {
+        "operationId": "listMySessions",
+        "tags": ["auth"],
+        "summary": "Lister mes sessions actives",
+        "description": "Au plus 100 sessions, par activité décroissante. Aucun secret ni empreinte.",
+        "security": [{"Session": []}],
+        "responses": {
+          "200": {
+            "description": "Sessions actives du compte.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Sessions"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "operationId": "revokeMySessions",
+        "tags": ["auth"],
+        "summary": "Fermer toutes mes sessions",
+        "description": "Exige une authentification de moins de cinq minutes. Ferme toutes les sessions, y compris la courante, et invalide les continuations en cours.",
+        "security": [{"Session": []}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/sessions/{id}": {
+      "delete": {
+        "operationId": "revokeMySession",
+        "tags": ["auth"],
+        "summary": "Fermer une de mes sessions",
+        "description": "Déconnexion de l'appareil courant ou d'un autre appareil. Idempotent ; la session d'un tiers est introuvable. Accès et renouvellement échouent dès la requête suivante.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/roles": {
+      "get": {
+        "operationId": "getMyRoles",
+        "tags": ["profils"],
+        "summary": "Mes rôles et permissions",
+        "description": "Rôles par club, délégations de prévalidation et habilitations scolaires actives, pour adapter l'interface. Le serveur revérifie chaque action ; ces indicateurs ne confèrent aucun droit.",
+        "security": [{"Session": []}],
+        "responses": {
+          "200": {
+            "description": "Carte des permissions du titulaire.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Roles"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/club-integrations": {
+      "post": {
+        "operationId": "requestClubIntegration",
+        "tags": ["clubs"],
+        "summary": "Demander l'intégration d'un club",
+        "description": "Réservé à un étudiant attesté au profil complété. Le campus est celui de son attestation ; le demandeur est le responsable de contact et devient président si la demande est acceptée. Un nom déjà pris par un club ou une demande ouverte est refusé.",
+        "security": [{"Session": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationCreate"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Demande déposée auprès d'APPEN.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationRequest"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/club-integrations": {
+      "get": {
+        "operationId": "listMyClubIntegrations",
+        "tags": ["clubs"],
+        "summary": "Lister mes demandes d'intégration",
+        "description": "Demandes du titulaire, récentes d'abord.",
+        "security": [{"Session": []}],
+        "responses": {
+          "200": {
+            "description": "Demandes du titulaire.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationRequests"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/club-integrations/{id}/withdrawal": {
+      "post": {
+        "operationId": "withdrawClubIntegration",
+        "tags": ["clubs"],
+        "summary": "Retirer ma demande d'intégration",
+        "description": "Réservé aux demandes en attente. L'historique est conservé.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/admin/club-integrations": {
+      "get": {
+        "operationId": "listClubIntegrations",
+        "tags": ["administration"],
+        "summary": "File des demandes d'intégration",
+        "description": "Réservé à l'administrateur global APPEN. 200 demandes au plus, les plus anciennes d'abord.",
+        "security": [{"Session": []}],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "string", "enum": ["pending", "accepted", "refused", "withdrawn"], "default": "pending"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Demandes dans l'état demandé.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationQueue"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/admin/club-integrations/{id}/decision": {
+      "post": {
+        "operationId": "decideClubIntegration",
+        "tags": ["administration"],
+        "summary": "Accepter ou refuser une intégration",
+        "description": "Réservé à l'administrateur global, jamais sur sa propre demande. accept crée le club et nomme le demandeur président dans la même transaction ; refuse exige un motif. Décision journalisée.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationDecision"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Décision enregistrée.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationQueueItem"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/admin/clubs/{id}/deactivation": {
+      "post": {
+        "operationId": "deactivateClub",
+        "tags": ["administration"],
+        "summary": "Désactiver un club",
+        "description": "Réservé à l'administrateur global, avec motif. Le club disparaît de l'annuaire et n'accepte plus ni candidature ni mission ; membres, missions et heures créditées sont conservés. Journalisé.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Deactivation"}}}
+        },
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/admin/transfer": {
+      "post": {
+        "operationId": "transferGlobalAdmin",
+        "tags": ["administration"],
+        "summary": "Transférer le mandat d'administrateur global",
+        "description": "Réservé au titulaire du mandat, authentifié depuis moins de cinq minutes. Le successeur doit être un étudiant attesté. Fin du mandat sortant et début du nouveau dans une seule transaction, journalisée. Le premier mandat est attribué par l'opérateur.",
+        "security": [{"Session": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Transfer"}}}
+        },
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/clubs/{id}/members": {
+      "get": {
+        "operationId": "listClubMembers",
+        "tags": ["clubs"],
+        "summary": "Lister les membres du club",
+        "description": "Réservé aux rôles disposant de club.members.view (tout rôle de bureau en cours de mandat). Bureau d'abord ; les noms suivent les paramètres de visibilité de chaque membre.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "200": {
+            "description": "Membres du club.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubMembers"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/clubs/{id}/members/{user}": {
+      "put": {
+        "operationId": "setClubMemberRole",
+        "tags": ["clubs"],
+        "summary": "Changer le rôle d'un membre",
+        "description": "Réservé au président. vice_president, manager ou member ; la présidence se transmet par /presidency. Le président ne modifie pas son propre rôle. Journalisé.",
+        "security": [{"Session": []}],
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}},
+          {"name": "user", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MemberRole"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Membre mis à jour.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClubMember"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "operationId": "removeClubMember",
+        "tags": ["clubs"],
+        "summary": "Retirer un membre du club",
+        "description": "Réservé au président. Met fin à l'adhésion et à une éventuelle délégation de prévalidation ; missions et heures sont conservées. Journalisé.",
+        "security": [{"Session": []}],
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}},
+          {"name": "user", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}
+        ],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/clubs/{id}/presidency": {
+      "post": {
+        "operationId": "transferClubPresidency",
+        "tags": ["clubs"],
+        "summary": "Transmettre la présidence du club",
+        "description": "Réservé au président authentifié depuis moins de cinq minutes. Le successeur doit être membre du club ; le président sortant redevient membre. Journalisé.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Transfer"}}}
+        },
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/me/clubs/{id}": {
+      "delete": {
+        "operationId": "leaveClub",
+        "tags": ["clubs"],
+        "summary": "Quitter un club",
+        "description": "Met fin à l'adhésion du titulaire. Le président transmet d'abord la présidence.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/admin/clubs/{id}/reactivation": {
+      "post": {
+        "operationId": "reactivateClub",
+        "tags": ["administration"],
+        "summary": "Réactiver un club",
+        "description": "Réservé à l'administrateur global, avec motif. Le club revient dans l'annuaire avec son équipe. Journalisé.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Deactivation"}}}
+        },
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/admin/campuses": {
+      "post": {
+        "operationId": "createCampus",
+        "tags": ["administration"],
+        "summary": "Ajouter un campus participant",
+        "description": "Réservé à l'administrateur global. Nom unique. Journalisé.",
+        "security": [{"Session": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReferenceCreate"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Campus créé.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Reference"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/admin/campuses/{id}/promotions": {
+      "post": {
+        "operationId": "createPromotion",
+        "tags": ["administration"],
+        "summary": "Ajouter une promotion à un campus",
+        "description": "Réservé à l'administrateur global. Nom unique dans le campus. Journalisé.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReferenceCreate"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Promotion créée.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Reference"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/feed": {
+      "get": {
+        "operationId": "getFeed",
+        "tags": ["social"],
+        "summary": "Lire le fil",
+        "description": "Publications accessibles au lecteur, récentes d'abord : son campus, sa promotion, les publications intercampus qui le visent et les siennes. Pagination par curseur : before reprend next_before. Réservé aux étudiants attestés ; une publication hors audience est introuvable.",
+        "security": [{"Session": []}],
+        "parameters": [
+          {"name": "before", "in": "query", "required": false, "schema": {"$ref": "#/components/schemas/ID"}},
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}
+          },
+          {
+            "name": "club_id",
+            "in": "query",
+            "required": false,
+            "schema": {"$ref": "#/components/schemas/ID"},
+            "description": "Publications d'un club seulement."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page du fil.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Feed"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/posts": {
+      "post": {
+        "operationId": "createPost",
+        "tags": ["social"],
+        "summary": "Publier",
+        "description": "author self : en son nom, pour son campus ou sa promotion. author club : au nom du club, réservé à club.posts.publish, pour le campus du club, une liste de campus ou tous. author promotion : annonce officielle, réservée au délégué ou suppléant actif de la promotion. Campus et promotion d'origine sont déduits par le serveur. Au plus 20 publications par heure. Réservé aux étudiants attestés ; une publication hors audience est introuvable.",
+        "security": [{"Session": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PostCreate"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Publication créée.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Post"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/posts/{id}": {
+      "get": {
+        "operationId": "getPost",
+        "tags": ["social"],
+        "summary": "Lire une publication",
+        "description": "Lien direct soumis à la même audience que le fil. Réservé aux étudiants attestés ; une publication hors audience est introuvable.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "200": {
+            "description": "Publication.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Post"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "patch": {
+        "operationId": "editPost",
+        "tags": ["social"],
+        "summary": "Modifier une publication",
+        "description": "Réservé à l'auteur, aux publieurs du club ou aux délégués de la promotion selon l'auteur. Audience immuable ; une publication masquée n'est plus modifiable.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TextUpdate"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Publication modifiée.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Post"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "operationId": "deletePost",
+        "tags": ["social"],
+        "summary": "Supprimer une publication",
+        "description": "Mêmes droits que la modification. Retrait du fil, trace interne conservée.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/posts/{id}/comments": {
+      "get": {
+        "operationId": "listComments",
+        "tags": ["social"],
+        "summary": "Lire les commentaires",
+        "description": "200 au plus, dans l'ordre de la conversation. Un commentaire masqué n'est visible que de son auteur. Réservé aux étudiants attestés ; une publication hors audience est introuvable.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "200": {
+            "description": "Commentaires.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Comments"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "operationId": "addComment",
+        "tags": ["social"],
+        "summary": "Commenter",
+        "description": "Sur une publication accessible et non masquée. Au plus 60 commentaires par heure.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CommentCreate"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Commentaire créé.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Comment"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/comments/{id}": {
+      "delete": {
+        "operationId": "deleteComment",
+        "tags": ["social"],
+        "summary": "Supprimer mon commentaire",
+        "description": "Réservé à son auteur.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/posts/{id}/reaction": {
+      "put": {
+        "operationId": "reactToPost",
+        "tags": ["social"],
+        "summary": "Réagir à une publication",
+        "description": "Une réaction par personne et par publication ; une nouvelle réaction remplace la précédente.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReactionInput"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Publication avec ses réactions.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Post"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "operationId": "removeReaction",
+        "tags": ["social"],
+        "summary": "Retirer ma réaction",
+        "description": "Idempotent.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/reports": {
+      "post": {
+        "operationId": "reportContent",
+        "tags": ["social"],
+        "summary": "Signaler un contenu",
+        "description": "Publication ou commentaire accessible, autre que le sien, avec motif. Un signalement ouvert par contenu et par personne ; au plus 20 par heure.",
+        "security": [{"Session": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReportCreate"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Signalement transmis à la modération.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReportCreated"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "429": {"$ref": "#/components/responses/Limited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/moderation/reports": {
+      "get": {
+        "operationId": "listReports",
+        "tags": ["social"],
+        "summary": "File de modération",
+        "description": "Réservé aux modérateurs de campus et de promotion, limité à leur périmètre. Le signalant n'est pas identifié ; le publieur l'est, pour la traçabilité interne.",
+        "security": [{"Session": []}],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "string", "enum": ["open", "dismissed", "actioned"], "default": "open"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signalements.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Flags"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/moderation/reports/{id}/decision": {
+      "post": {
+        "operationId": "decideReport",
+        "tags": ["social"],
+        "summary": "Traiter un signalement",
+        "description": "dismiss classe le signalement ; hide masque le contenu avec un motif et clôt les autres signalements ouverts sur ce contenu. Jamais sur son propre contenu ni son propre signalement. Journalisé.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ModerationDecision"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Signalement traité.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Flag"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/admin/roles": {
+      "get": {
+        "operationId": "listScopedRoles",
+        "tags": ["administration"],
+        "summary": "Lister les rôles de campus et de promotion",
+        "description": "Réservé à l'administrateur global. Rôles actifs uniquement.",
+        "security": [{"Session": []}],
+        "responses": {
+          "200": {
+            "description": "Rôles actifs.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ScopedRoles"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "operationId": "assignScopedRole",
+        "tags": ["administration"],
+        "summary": "Attribuer un rôle de campus ou de promotion",
+        "description": "Réservé à l'administrateur global, jamais pour lui-même. campus_moderator exige campus_id ; class_moderator, class_delegate et class_deputy exigent promotion_id. Le titulaire doit être attesté sur ce campus ou dans cette promotion. Échéance facultative, à moins de deux ans. Journalisé.",
+        "security": [{"Session": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ScopedRoleCreate"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Rôle attribué.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ScopedRole"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/admin/roles/{id}": {
+      "delete": {
+        "operationId": "revokeScopedRole",
+        "tags": ["administration"],
+        "summary": "Révoquer un rôle de campus ou de promotion",
+        "description": "Réservé à l'administrateur global. Idempotent ; journalisé.",
+        "security": [{"Session": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/ID"}}],
+        "responses": {
+          "204": {"$ref": "#/components/responses/NoContent"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/auth/email/challenges": {
+      "post": {
+        "operationId": "requestEmailChallenge",
+        "tags": ["auth"],
+        "summary": "Demander ou renvoyer un courriel de connexion",
+        "description": "Un seul envoi pour le lien et le code. Invalider les deux preuves précédentes au renvoi. Appliquer les limites par adresse, IP et contexte. Pilote Mailpit local uniquement.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmailChallenge"}}}
+        },
+        "responses": {
+          "202": {
+            "description": "Réponse uniforme pour tout compte du domaine admis. Aucune preuve dans le corps.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmailChallengeAccepted"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "429": {"$ref": "#/components/responses/EmailLimited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/v1/auth/email/verify": {
+      "post": {
+        "operationId": "verifyEmailChallenge",
+        "tags": ["auth"],
+        "summary": "Confirmer le lien ou le code",
+        "description": "POST explicite. Vérifier le contexte et la durée de la méthode. Consommer les deux preuves atomiquement. Aucun accès privilégié ni preuve de scolarité. Pilote Mailpit local uniquement.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmailVerification"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Continuation personnelle à durée limitée, sans session.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+              "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ContinuationResult"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "429": {"$ref": "#/components/responses/EmailLimited"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    }
+  },
+  "components": {
+    "headers": {
+      "RequestID": {
+        "description": "Identifiant généré par le serveur pour cette requête",
+        "required": true,
+        "schema": {"type": "string", "pattern": "^[A-Z2-7]{26,}$"}
+      },
+      "NoStore": {
+        "required": true,
+        "description": "Interdiction de mise en cache des échanges IAM.",
+        "schema": {"type": "string", "const": "no-store"}
+      },
+      "RetryAfter": {
+        "required": true,
+        "description": "Secondes avant une nouvelle tentative.",
+        "schema": {"type": "integer", "minimum": 1}
+      }
+    },
+    "securitySchemes": {
+      "Session": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque",
+        "description": "Jeton d’accès de la session active. Vérifier compte, expiration, version de sécurité, révocation et périmètre à chaque requête."
+      },
+      "Initiator": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Studysen-Context",
+        "description": "Secret initial de 32 octets en base64url sans remplissage. Vérifier son empreinte avec la continuation. Exclure ce champ des traces."
+      },
+      "Continuation": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque",
+        "description": "Preuve courte liée au contexte. Autorise uniquement GET et PATCH /v1/me, GET /v1/campuses et POST /v1/auth/sessions."
+      }
+    },
+    "schemas": {
+      "ID": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifiant public opaque sans signification métier."
+      },
+      "Timestamp": {"type": "string", "format": "date-time", "pattern": "Z$", "description": "Instant UTC."},
+      "RequestID": {"type": "string", "pattern": "^[A-Z2-7]{26,}$"},
+      "Pseudonym": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$",
+        "description": "Unique sans tenir compte de la casse ASCII."
+      },
+      "Name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80,
+        "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000](?:[^\\x00-\\x1F\\x7F-\\x9F]*[^\\x00-\\x1F\\x7F-\\x9F \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000])?$"
+      },
+      "Avatar": {"type": "string", "enum": ["", "🌱", "🦊", "🐳", "🦉", "🌙", "🌻"]},
+      "Bio": {"type": "string", "minLength": 0, "maxLength": 500, "pattern": "^[^\\x00]*$"},
+      "ProfileUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pseudonym": {"$ref": "#/components/schemas/Pseudonym"},
+          "first_name": {"$ref": "#/components/schemas/Name"},
+          "last_name": {"$ref": "#/components/schemas/Name"},
+          "avatar": {"$ref": "#/components/schemas/Avatar"},
+          "bio": {"$ref": "#/components/schemas/Bio"},
+          "visible": {"type": "boolean"},
+          "show_name": {"type": "boolean"},
+          "show_promotion": {"type": "boolean"},
+          "campus_id": {"$ref": "#/components/schemas/ID"},
+          "promotion_id": {"$ref": "#/components/schemas/ID"}
+        },
+        "minProperties": 1,
+        "dependentRequired": {"campus_id": ["promotion_id"], "promotion_id": ["campus_id"]},
+        "description": "Création avec pseudo, prénom, nom, campus et promotion obligatoires. Les éditions partielles conservent les champs absents. Déclarer les deux identifiants ensemble déclenche une demande de vérification."
+      },
+      "MyProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "email_verified",
+          "onboarding_required",
+          "pseudonym",
+          "first_name",
+          "last_name",
+          "avatar",
+          "bio",
+          "visible",
+          "show_name",
+          "show_promotion",
+          "declaration",
+          "affiliation"
+        ],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "email_verified": {"type": "boolean", "const": true},
+          "onboarding_required": {"type": "boolean"},
+          "pseudonym": {"oneOf": [{"$ref": "#/components/schemas/Pseudonym"}, {"type": "null"}]},
+          "first_name": {"oneOf": [{"$ref": "#/components/schemas/Name"}, {"type": "null"}]},
+          "last_name": {"oneOf": [{"$ref": "#/components/schemas/Name"}, {"type": "null"}]},
+          "avatar": {"$ref": "#/components/schemas/Avatar"},
+          "bio": {"$ref": "#/components/schemas/Bio"},
+          "visible": {"type": "boolean"},
+          "show_name": {"type": "boolean"},
+          "show_promotion": {"type": "boolean"},
+          "declaration": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["request_id", "campus_id", "promotion_id", "status"],
+                "properties": {
+                  "request_id": {"$ref": "#/components/schemas/ID"},
+                  "campus_id": {"$ref": "#/components/schemas/ID"},
+                  "promotion_id": {"$ref": "#/components/schemas/ID"},
+                  "status": {"type": "string", "enum": ["pending", "approved", "rejected"]}
+                }
+              },
+              {"type": "null"}
+            ]
+          },
+          "affiliation": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["campus_id", "promotion_id", "valid_until"],
+                "properties": {
+                  "campus_id": {"$ref": "#/components/schemas/ID"},
+                  "promotion_id": {"$ref": "#/components/schemas/ID"},
+                  "valid_until": {"$ref": "#/components/schemas/Timestamp"}
+                }
+              },
+              {"type": "null"}
+            ]
+          }
+        }
+      },
+      "Student": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "pseudonym", "avatar", "bio", "campus_id"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "pseudonym": {"$ref": "#/components/schemas/Pseudonym"},
+          "avatar": {"$ref": "#/components/schemas/Avatar"},
+          "bio": {"$ref": "#/components/schemas/Bio"},
+          "campus_id": {"$ref": "#/components/schemas/ID"},
+          "first_name": {"$ref": "#/components/schemas/Name"},
+          "last_name": {"$ref": "#/components/schemas/Name"},
+          "promotion_id": {"$ref": "#/components/schemas/ID"}
+        }
+      },
+      "Students": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/Student"}, "maxItems": 100},
+          "next_cursor": {"$ref": "#/components/schemas/ID"}
+        }
+      },
+      "Campuses": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "name", "promotions"],
+              "properties": {
+                "id": {"$ref": "#/components/schemas/ID"},
+                "name": {"type": "string", "minLength": 1, "maxLength": 100},
+                "promotions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "name"],
+                    "properties": {
+                      "id": {"$ref": "#/components/schemas/ID"},
+                      "name": {"type": "string", "minLength": 1, "maxLength": 100}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ClubRole": {
+        "type": "string",
+        "enum": [
+          "president",
+          "vice_president",
+          "secretary",
+          "treasurer",
+          "communication_manager",
+          "event_manager",
+          "activity_manager",
+          "member"
+        ],
+        "description": "Rôle effectif dans un club ou au BDE (CLUB_*/BDE_* du référentiel des rôles). Tous les rôles sauf member composent l'équipe officielle ; activity_manager n'existe pas au BDE. Un mandat échu redevient member."
+      },
+      "RequestStatus": {
+        "type": "string",
+        "enum": ["pending", "info_requested", "accepted", "refused", "withdrawn"]
+      },
+      "RequestText": {
+        "type": "string",
+        "minLength": 0,
+        "maxLength": 500,
+        "pattern": "^[^\\x00]*$"
+      },
+      "Club": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "logo",
+          "description",
+          "activity",
+          "campus_id",
+          "kind",
+          "member_count",
+          "my_request_status",
+          "my_role"
+        ],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "logo": {"$ref": "#/components/schemas/Avatar"},
+          "description": {"type": "string", "maxLength": 1000},
+          "activity": {"type": "string", "maxLength": 200},
+          "campus_id": {"$ref": "#/components/schemas/ID"},
+          "kind": {"$ref": "#/components/schemas/ClubKind"},
+          "member_count": {"type": "integer", "minimum": 0},
+          "my_request_status": {"oneOf": [{"$ref": "#/components/schemas/RequestStatus"}, {"type": "null"}]},
+          "my_role": {"oneOf": [{"$ref": "#/components/schemas/ClubRole"}, {"type": "null"}]}
+        }
+      },
+      "Clubs": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/Club"}}
+        }
+      },
+      "ClubTeamMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "pseudonym", "avatar", "role"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "pseudonym": {"$ref": "#/components/schemas/Pseudonym"},
+          "avatar": {"$ref": "#/components/schemas/Avatar"},
+          "role": {"$ref": "#/components/schemas/ClubRole"},
+          "first_name": {"$ref": "#/components/schemas/Name"},
+          "last_name": {"$ref": "#/components/schemas/Name"}
+        }
+      },
+      "ClubDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "logo",
+          "description",
+          "activity",
+          "campus_id",
+          "kind",
+          "member_count",
+          "my_request_status",
+          "my_role",
+          "team",
+          "my_request"
+        ],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "logo": {"$ref": "#/components/schemas/Avatar"},
+          "description": {"type": "string", "maxLength": 1000},
+          "activity": {"type": "string", "maxLength": 200},
+          "campus_id": {"$ref": "#/components/schemas/ID"},
+          "kind": {"$ref": "#/components/schemas/ClubKind"},
+          "member_count": {"type": "integer", "minimum": 0},
+          "my_request_status": {"oneOf": [{"$ref": "#/components/schemas/RequestStatus"}, {"type": "null"}]},
+          "my_role": {"oneOf": [{"$ref": "#/components/schemas/ClubRole"}, {"type": "null"}]},
+          "team": {"type": "array", "items": {"$ref": "#/components/schemas/ClubTeamMember"}},
+          "my_request": {"oneOf": [{"$ref": "#/components/schemas/ClubRequest"}, {"type": "null"}]}
+        }
+      },
+      "ClubRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "club_id", "club_name", "status", "message", "note", "created_at", "decided_at"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "club_id": {"$ref": "#/components/schemas/ID"},
+          "club_name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "status": {"$ref": "#/components/schemas/RequestStatus"},
+          "message": {"$ref": "#/components/schemas/RequestText"},
+          "note": {"$ref": "#/components/schemas/RequestText"},
+          "created_at": {"$ref": "#/components/schemas/Timestamp"},
+          "decided_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]}
+        }
+      },
+      "ClubRequests": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/ClubRequest"}}
+        }
+      },
+      "ClubQueueItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "club_id", "club_name", "status", "message", "note", "created_at", "decided_at", "applicant"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "club_id": {"$ref": "#/components/schemas/ID"},
+          "club_name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "status": {"$ref": "#/components/schemas/RequestStatus"},
+          "message": {"$ref": "#/components/schemas/RequestText"},
+          "note": {"$ref": "#/components/schemas/RequestText"},
+          "created_at": {"$ref": "#/components/schemas/Timestamp"},
+          "decided_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "applicant": {"$ref": "#/components/schemas/Student"}
+        }
+      },
+      "ClubQueue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/ClubQueueItem"}}
+        }
+      },
+      "RequestCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "message": {"$ref": "#/components/schemas/RequestText"}
+        },
+        "description": "Motivation facultative, proportionnée au besoin."
+      },
+      "RequestReply": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["message"],
+        "properties": {
+          "message": {"type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\x00]*$"}
+        }
+      },
+      "RequestDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["decision"],
+        "properties": {
+          "decision": {"type": "string", "enum": ["accept", "refuse", "info"]},
+          "note": {"$ref": "#/components/schemas/RequestText"}
+        },
+        "description": "note obligatoire et non vide pour refuse et info ; ignorée pour accept."
+      },
+      "Minutes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440,
+        "description": "Durée en minutes entières, au plus 24 heures par déclaration (hypothèse du pilote)."
+      },
+      "DeclarationStatus": {
+        "type": "string",
+        "enum": ["submitted", "prevalidated", "approved", "returned", "refused", "cancelled"]
+      },
+      "MissionCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["assignee_id", "title", "reference_minutes"],
+        "properties": {
+          "assignee_id": {"$ref": "#/components/schemas/ID"},
+          "title": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*$"},
+          "description": {"type": "string", "minLength": 0, "maxLength": 1000, "pattern": "^[^\\x00]*$"},
+          "reference_minutes": {"type": "integer", "minimum": 1, "maximum": 6000}
+        },
+        "description": "Le titre ne peut pas être vide ou composé d'espaces."
+      },
+      "Mission": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "club_id",
+          "club_name",
+          "title",
+          "description",
+          "reference_minutes",
+          "assignee_id",
+          "assignee_pseudonym",
+          "created_at",
+          "declaration_id",
+          "declaration_status"
+        ],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "club_id": {"$ref": "#/components/schemas/ID"},
+          "club_name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "title": {"type": "string", "minLength": 1, "maxLength": 120},
+          "description": {"type": "string", "maxLength": 1000},
+          "reference_minutes": {"type": "integer", "minimum": 1, "maximum": 6000},
+          "assignee_id": {"$ref": "#/components/schemas/ID"},
+          "assignee_pseudonym": {"$ref": "#/components/schemas/Pseudonym"},
+          "created_at": {"$ref": "#/components/schemas/Timestamp"},
+          "declaration_id": {"oneOf": [{"$ref": "#/components/schemas/ID"}, {"type": "null"}]},
+          "declaration_status": {"oneOf": [{"$ref": "#/components/schemas/DeclarationStatus"}, {"type": "null"}]}
+        }
+      },
+      "Missions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Mission"}}}
+      },
+      "DeclarationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["minutes"],
+        "properties": {
+          "minutes": {"$ref": "#/components/schemas/Minutes"},
+          "comment": {"$ref": "#/components/schemas/RequestText"}
+        }
+      },
+      "Declaration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "mission_id",
+          "mission_title",
+          "club_id",
+          "club_name",
+          "minutes",
+          "comment",
+          "status",
+          "note",
+          "submitted_at",
+          "club_reviewed_at",
+          "school_reviewed_at",
+          "credited_minutes"
+        ],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "mission_id": {"$ref": "#/components/schemas/ID"},
+          "mission_title": {"type": "string", "minLength": 1, "maxLength": 120},
+          "club_id": {"$ref": "#/components/schemas/ID"},
+          "club_name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "minutes": {"$ref": "#/components/schemas/Minutes"},
+          "comment": {"$ref": "#/components/schemas/RequestText"},
+          "status": {"$ref": "#/components/schemas/DeclarationStatus"},
+          "note": {"$ref": "#/components/schemas/RequestText"},
+          "submitted_at": {"$ref": "#/components/schemas/Timestamp"},
+          "club_reviewed_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "school_reviewed_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "credited_minutes": {"type": "integer", "minimum": 0}
+        }
+      },
+      "HourStudent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "pseudonym", "avatar"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "pseudonym": {"$ref": "#/components/schemas/Pseudonym"},
+          "avatar": {"$ref": "#/components/schemas/Avatar"}
+        }
+      },
+      "DeclarationQueueItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "mission_id",
+          "mission_title",
+          "club_id",
+          "club_name",
+          "minutes",
+          "comment",
+          "status",
+          "note",
+          "submitted_at",
+          "club_reviewed_at",
+          "school_reviewed_at",
+          "credited_minutes",
+          "student"
+        ],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "mission_id": {"$ref": "#/components/schemas/ID"},
+          "mission_title": {"type": "string", "minLength": 1, "maxLength": 120},
+          "club_id": {"$ref": "#/components/schemas/ID"},
+          "club_name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "minutes": {"$ref": "#/components/schemas/Minutes"},
+          "comment": {"$ref": "#/components/schemas/RequestText"},
+          "status": {"$ref": "#/components/schemas/DeclarationStatus"},
+          "note": {"$ref": "#/components/schemas/RequestText"},
+          "submitted_at": {"$ref": "#/components/schemas/Timestamp"},
+          "club_reviewed_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "school_reviewed_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "credited_minutes": {"type": "integer", "minimum": 0},
+          "student": {"$ref": "#/components/schemas/HourStudent"}
+        }
+      },
+      "DeclarationQueue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DeclarationQueueItem"}}}
+      },
+      "ClubReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["decision"],
+        "properties": {
+          "decision": {"type": "string", "enum": ["prevalidate", "return", "refuse"]},
+          "note": {"$ref": "#/components/schemas/RequestText"}
+        },
+        "description": "note obligatoire et non vide pour return et refuse ; ignorée pour prevalidate."
+      },
+      "SchoolReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["decision"],
+        "properties": {
+          "decision": {"type": "string", "enum": ["approve", "return", "refuse"]},
+          "note": {"$ref": "#/components/schemas/RequestText"}
+        },
+        "description": "note obligatoire et non vide pour return et refuse ; ignorée pour approve."
+      },
+      "AdjustmentInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["minutes", "reason"],
+        "properties": {
+          "minutes": {"type": "integer", "minimum": -1440, "maximum": 1440, "not": {"const": 0}},
+          "reason": {"type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\x00]*$"}
+        },
+        "description": "Écart signé en minutes, non nul. Le motif ne peut pas être composé d'espaces."
+      },
+      "LedgerEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["declaration_id", "kind", "minutes", "reason", "created_at"],
+        "properties": {
+          "declaration_id": {"$ref": "#/components/schemas/ID"},
+          "kind": {"type": "string", "enum": ["credit", "adjustment"]},
+          "minutes": {"type": "integer", "minimum": -1440, "maximum": 1440},
+          "reason": {"$ref": "#/components/schemas/RequestText"},
+          "created_at": {"$ref": "#/components/schemas/Timestamp"}
+        }
+      },
+      "HourEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resource_id", "action", "note", "occurred_at"],
+        "properties": {
+          "resource_id": {"$ref": "#/components/schemas/ID"},
+          "action": {
+            "type": "string",
+            "enum": [
+              "mission.assigned",
+              "declaration.submitted",
+              "declaration.resubmitted",
+              "declaration.cancelled",
+              "declaration.prevalidated",
+              "declaration.returned",
+              "declaration.refused",
+              "declaration.approved",
+              "declaration.adjusted",
+              "validator.granted",
+              "validator.revoked"
+            ]
+          },
+          "note": {"$ref": "#/components/schemas/RequestText"},
+          "occurred_at": {"$ref": "#/components/schemas/Timestamp"}
+        },
+        "description": "Étape de l'historique du titulaire, sans l'identité de l'acteur."
+      },
+      "HourDashboard": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["acquired_minutes", "pending_minutes", "declarations", "ledger", "history"],
+        "properties": {
+          "acquired_minutes": {"type": "integer", "minimum": 0},
+          "pending_minutes": {"type": "integer", "minimum": 0},
+          "declarations": {"type": "array", "items": {"$ref": "#/components/schemas/Declaration"}},
+          "ledger": {"type": "array", "items": {"$ref": "#/components/schemas/LedgerEntry"}},
+          "history": {"type": "array", "items": {"$ref": "#/components/schemas/HourEvent"}}
+        }
+      },
+      "HourValidator": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["user_id", "pseudonym", "granted_at"],
+        "properties": {
+          "user_id": {"$ref": "#/components/schemas/ID"},
+          "pseudonym": {"type": "string", "maxLength": 64},
+          "granted_at": {"$ref": "#/components/schemas/Timestamp"}
+        }
+      },
+      "HourValidators": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/HourValidator"}}}
+      },
+      "TokenPair": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "access_token",
+          "refresh_token",
+          "access_expires_at",
+          "idle_expires_at",
+          "absolute_expires_at"
+        ],
+        "properties": {
+          "session_id": {"$ref": "#/components/schemas/ID"},
+          "access_token": {"$ref": "#/components/schemas/Bytes32"},
+          "refresh_token": {"$ref": "#/components/schemas/Bytes32"},
+          "access_expires_at": {"$ref": "#/components/schemas/Timestamp"},
+          "idle_expires_at": {"$ref": "#/components/schemas/Timestamp"},
+          "absolute_expires_at": {"$ref": "#/components/schemas/Timestamp"}
+        }
+      },
+      "Refresh": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["refresh_token"],
+        "properties": {"refresh_token": {"$ref": "#/components/schemas/Bytes32"}}
+      },
+      "SessionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "current", "last_active_at", "absolute_expires_at"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "current": {"type": "boolean"},
+          "last_active_at": {"$ref": "#/components/schemas/Timestamp"},
+          "absolute_expires_at": {"$ref": "#/components/schemas/Timestamp"}
+        }
+      },
+      "Sessions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/SessionSummary"}, "maxItems": 100}
+        }
+      },
+      "ClubPermissions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["club_id", "club_name", "kind", "role", "mandate_ends_at", "permissions"],
+        "properties": {
+          "club_id": {"$ref": "#/components/schemas/ID"},
+          "club_name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "kind": {"$ref": "#/components/schemas/ClubKind"},
+          "role": {"$ref": "#/components/schemas/ClubRole"},
+          "mandate_ends_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "permissions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "club.profile.manage",
+                "club.team.manage",
+                "club.members.view",
+                "club.memberships.review",
+                "club.missions.assign",
+                "club.hours.delegate",
+                "club.hours.prevalidate",
+                "club.posts.publish"
+              ]
+            }
+          }
+        }
+      },
+      "Roles": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clubs", "school_agent_campuses", "scoped_roles", "global_admin"],
+        "properties": {
+          "clubs": {"type": "array", "items": {"$ref": "#/components/schemas/ClubPermissions"}},
+          "school_agent_campuses": {"type": "array", "items": {"$ref": "#/components/schemas/ID"}},
+          "scoped_roles": {"type": "array", "items": {"$ref": "#/components/schemas/ScopedRole"}},
+          "global_admin": {"type": "boolean"}
+        }
+      },
+      "IntegrationCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*$"},
+          "description": {"type": "string", "maxLength": 1000, "pattern": "^[^\\x00]*$"},
+          "activity": {"type": "string", "maxLength": 200, "pattern": "^[^\\x00]*$"},
+          "kind": {"$ref": "#/components/schemas/ClubKind"}
+        },
+        "description": "kind vaut club par défaut ; un seul BDE actif par campus. Aucun campus ni rôle n'est accepté du client."
+      },
+      "IntegrationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "campus_id",
+          "name",
+          "description",
+          "activity",
+          "kind",
+          "status",
+          "note",
+          "club_id",
+          "created_at",
+          "decided_at"
+        ],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "campus_id": {"$ref": "#/components/schemas/ID"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "description": {"type": "string", "maxLength": 1000},
+          "activity": {"type": "string", "maxLength": 200},
+          "kind": {"$ref": "#/components/schemas/ClubKind"},
+          "status": {"type": "string", "enum": ["pending", "accepted", "refused", "withdrawn"]},
+          "note": {"$ref": "#/components/schemas/RequestText"},
+          "club_id": {"oneOf": [{"$ref": "#/components/schemas/ID"}, {"type": "null"}]},
+          "created_at": {"$ref": "#/components/schemas/Timestamp"},
+          "decided_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]}
+        }
+      },
+      "IntegrationRequests": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/IntegrationRequest"}}}
+      },
+      "IntegrationQueueItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "campus_id",
+          "name",
+          "description",
+          "activity",
+          "kind",
+          "status",
+          "note",
+          "club_id",
+          "created_at",
+          "decided_at",
+          "requester_id",
+          "requester_pseudonym"
+        ],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "campus_id": {"$ref": "#/components/schemas/ID"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "description": {"type": "string", "maxLength": 1000},
+          "activity": {"type": "string", "maxLength": 200},
+          "kind": {"$ref": "#/components/schemas/ClubKind"},
+          "status": {"type": "string", "enum": ["pending", "accepted", "refused", "withdrawn"]},
+          "note": {"$ref": "#/components/schemas/RequestText"},
+          "club_id": {"oneOf": [{"$ref": "#/components/schemas/ID"}, {"type": "null"}]},
+          "created_at": {"$ref": "#/components/schemas/Timestamp"},
+          "decided_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "requester_id": {"$ref": "#/components/schemas/ID"},
+          "requester_pseudonym": {"type": "string", "maxLength": 64}
+        }
+      },
+      "IntegrationQueue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/IntegrationQueueItem"}}}
+      },
+      "IntegrationDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["decision"],
+        "properties": {
+          "decision": {"type": "string", "enum": ["accept", "refuse"]},
+          "note": {"$ref": "#/components/schemas/RequestText"}
+        },
+        "description": "note obligatoire et non vide pour refuse."
+      },
+      "Deactivation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reason"],
+        "properties": {"reason": {"type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\x00]*$"}}
+      },
+      "Transfer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["successor_id"],
+        "properties": {"successor_id": {"$ref": "#/components/schemas/ID"}}
+      },
+      "ClubUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "logo": {"$ref": "#/components/schemas/Avatar"},
+          "description": {"type": "string", "maxLength": 1000, "pattern": "^[^\\x00]*$"},
+          "activity": {"type": "string", "maxLength": 200, "pattern": "^[^\\x00]*$"}
+        },
+        "description": "Au moins un champ. Le nom n'est pas modifiable.",
+        "minProperties": 1
+      },
+      "ClubMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "pseudonym", "avatar", "role", "mandate_ends_at", "joined_at"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "pseudonym": {"type": "string", "maxLength": 64},
+          "avatar": {"$ref": "#/components/schemas/Avatar"},
+          "role": {"$ref": "#/components/schemas/ClubRole"},
+          "mandate_ends_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "joined_at": {"$ref": "#/components/schemas/Timestamp"},
+          "first_name": {"$ref": "#/components/schemas/Name"},
+          "last_name": {"$ref": "#/components/schemas/Name"}
+        }
+      },
+      "ClubMembers": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/ClubMember"}}}
+      },
+      "MemberRole": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role"],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "vice_president",
+              "secretary",
+              "treasurer",
+              "communication_manager",
+              "event_manager",
+              "activity_manager",
+              "member"
+            ]
+          },
+          "mandate_ends_at": {"$ref": "#/components/schemas/Timestamp"}
+        },
+        "description": "mandate_ends_at facultatif, dans le futur et à moins de deux ans ; interdit pour member. Sans échéance, le mandat court jusqu'à révocation."
+      },
+      "ClubKind": {
+        "type": "string",
+        "enum": ["club", "bde"],
+        "description": "Club étudiant ou bureau des étudiants du campus."
+      },
+      "ReferenceCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*$"}
+        }
+      },
+      "Reference": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 100}
+        }
+      },
+      "PostAuthor": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "id", "name", "avatar"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["student", "club", "promotion"]},
+          "id": {"$ref": "#/components/schemas/ID"},
+          "name": {"type": "string", "maxLength": 100},
+          "avatar": {"$ref": "#/components/schemas/Avatar"}
+        }
+      },
+      "PostCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["body"],
+        "properties": {
+          "body": {"type": "string", "minLength": 1, "maxLength": 2000, "pattern": "^[^\\x00]*$"},
+          "author": {"type": "string", "enum": ["self", "club", "promotion"], "default": "self"},
+          "club_id": {"$ref": "#/components/schemas/ID"},
+          "promotion_id": {"$ref": "#/components/schemas/ID"},
+          "audience": {"type": "string", "enum": ["campus", "promotion", "campuses", "all"], "default": "campus"},
+          "campus_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {"$ref": "#/components/schemas/ID"}
+          }
+        },
+        "description": "Le texte ne peut pas être composé d'espaces. campus_ids seulement avec audience campuses."
+      },
+      "Post": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "author",
+          "audience",
+          "campus_id",
+          "promotion_id",
+          "campus_ids",
+          "body",
+          "created_at",
+          "edited_at",
+          "hidden",
+          "comment_count",
+          "reactions",
+          "my_reaction"
+        ],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "author": {"$ref": "#/components/schemas/PostAuthor"},
+          "audience": {"type": "string", "enum": ["campus", "promotion", "campuses", "all"]},
+          "campus_id": {"$ref": "#/components/schemas/ID"},
+          "promotion_id": {"oneOf": [{"$ref": "#/components/schemas/ID"}, {"type": "null"}]},
+          "campus_ids": {"type": "array", "items": {"$ref": "#/components/schemas/ID"}},
+          "body": {"type": "string", "maxLength": 2000},
+          "created_at": {"$ref": "#/components/schemas/Timestamp"},
+          "edited_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "hidden": {"type": "boolean"},
+          "comment_count": {"type": "integer", "minimum": 0},
+          "reactions": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+          "my_reaction": {"oneOf": [{"type": "string", "enum": ["👍", "❤️", "🎉", "😂", "😮"]}, {"type": "null"}]}
+        }
+      },
+      "Feed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items", "next_before"],
+        "properties": {
+          "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/Post"}},
+          "next_before": {"oneOf": [{"$ref": "#/components/schemas/ID"}, {"type": "null"}]}
+        }
+      },
+      "TextUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["body"],
+        "properties": {"body": {"type": "string", "minLength": 1, "maxLength": 2000, "pattern": "^[^\\x00]*$"}},
+        "description": "Le texte ne peut pas être composé d'espaces."
+      },
+      "CommentCreate": {"type": "object", "additionalProperties": false, "required": ["body"], "properties": {"body": {"type": "string", "minLength": 1, "maxLength": 1000, "pattern": "^[^\\x00]*$"}}},
+      "Comment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "post_id", "author", "body", "created_at", "hidden"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "post_id": {"$ref": "#/components/schemas/ID"},
+          "author": {"$ref": "#/components/schemas/PostAuthor"},
+          "body": {"type": "string", "maxLength": 1000},
+          "created_at": {"$ref": "#/components/schemas/Timestamp"},
+          "hidden": {"type": "boolean"}
+        }
+      },
+      "Comments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Comment"}}}
+      },
+      "ReactionInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["emoji"],
+        "properties": {"emoji": {"type": "string", "enum": ["👍", "❤️", "🎉", "😂", "😮"]}}
+      },
+      "ReportCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reason"],
+        "properties": {
+          "post_id": {"$ref": "#/components/schemas/ID"},
+          "comment_id": {"$ref": "#/components/schemas/ID"},
+          "reason": {"type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^\\x00]*$"}
+        },
+        "description": "Exactement une cible : post_id ou comment_id."
+      },
+      "ReportCreated": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {"id": {"$ref": "#/components/schemas/ID"}}
+      },
+      "Flag": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "target_kind",
+          "target_id",
+          "post_id",
+          "excerpt",
+          "reason",
+          "status",
+          "note",
+          "created_at",
+          "decided_at",
+          "publisher_id",
+          "publisher_pseudonym"
+        ],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "target_kind": {"type": "string", "enum": ["post", "comment"]},
+          "target_id": {"$ref": "#/components/schemas/ID"},
+          "post_id": {"$ref": "#/components/schemas/ID"},
+          "excerpt": {"type": "string", "maxLength": 280},
+          "reason": {"type": "string", "maxLength": 500},
+          "status": {"type": "string", "enum": ["open", "dismissed", "actioned"]},
+          "note": {"$ref": "#/components/schemas/RequestText"},
+          "created_at": {"$ref": "#/components/schemas/Timestamp"},
+          "decided_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "publisher_id": {"$ref": "#/components/schemas/ID"},
+          "publisher_pseudonym": {"type": "string", "maxLength": 64}
+        }
+      },
+      "Flags": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Flag"}}}
+      },
+      "ModerationDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["decision"],
+        "properties": {
+          "decision": {"type": "string", "enum": ["dismiss", "hide"]},
+          "note": {"$ref": "#/components/schemas/RequestText"}
+        },
+        "description": "note obligatoire pour hide : c'est le motif communiqué."
+      },
+      "ScopedRoleCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["user_id", "role"],
+        "properties": {
+          "user_id": {"$ref": "#/components/schemas/ID"},
+          "role": {
+            "type": "string",
+            "enum": ["campus_moderator", "class_moderator", "class_delegate", "class_deputy"]
+          },
+          "campus_id": {"$ref": "#/components/schemas/ID"},
+          "promotion_id": {"$ref": "#/components/schemas/ID"},
+          "ends_at": {"$ref": "#/components/schemas/Timestamp"}
+        }
+      },
+      "ScopedRole": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "user_id", "pseudonym", "role", "campus_id", "promotion_id", "ends_at", "granted_at"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ID"},
+          "user_id": {"$ref": "#/components/schemas/ID"},
+          "pseudonym": {"type": "string", "maxLength": 64},
+          "role": {
+            "type": "string",
+            "enum": ["campus_moderator", "class_moderator", "class_delegate", "class_deputy"]
+          },
+          "campus_id": {"$ref": "#/components/schemas/ID"},
+          "promotion_id": {"oneOf": [{"$ref": "#/components/schemas/ID"}, {"type": "null"}]},
+          "ends_at": {"oneOf": [{"$ref": "#/components/schemas/Timestamp"}, {"type": "null"}]},
+          "granted_at": {"$ref": "#/components/schemas/Timestamp"}
+        }
+      },
+      "ScopedRoles": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/ScopedRole"}}}
+      },
+      "Confirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["confirm"],
+        "properties": {"confirm": {"type": "boolean", "const": true}}
+      },
+      "Bytes32": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$",
+        "description": "32 octets en base64url sans remplissage. Décodage canonique à vérifier côté serveur."
+      },
+      "Email": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 254,
+        "format": "email",
+        "pattern": "^[A-Za-z0-9_+-]+(?:\\.[A-Za-z0-9_+-]+)*@[A-Za-z0-9.-]+$",
+        "description": "Partie locale ASCII sensible à la casse, au plus 64 octets. Domaine entier autorisé du pilote, insensible à la casse."
+      },
+      "ContinuationResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["continuation_token", "expires_at", "profile_required", "can_register_passkey"],
+        "properties": {
+          "continuation_token": {"$ref": "#/components/schemas/Bytes32"},
+          "expires_at": {"$ref": "#/components/schemas/Timestamp"},
+          "profile_required": {"type": "boolean"},
+          "can_register_passkey": {"type": "boolean", "const": false}
+        }
+      },
+      "EmailChallenge": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["email", "context_hash"],
+        "properties": {
+          "email": {"$ref": "#/components/schemas/Email"},
+          "context_hash": {
+            "$ref": "#/components/schemas/Bytes32",
+            "description": "SHA-256 des 32 octets aléatoires produits par l’appareil initiateur, en base64url sans remplissage."
+          }
+        }
+      },
+      "EmailChallengeAccepted": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["challenge_id", "otp_expires_in", "link_expires_in", "resend_after"],
+        "properties": {
+          "challenge_id": {"$ref": "#/components/schemas/ID"},
+          "otp_expires_in": {"type": "integer", "minimum": 1, "description": "Durée en secondes, 300 par défaut."},
+          "link_expires_in": {"type": "integer", "minimum": 1, "description": "Durée en secondes, 600 par défaut."},
+          "resend_after": {"type": "integer", "minimum": 1, "description": "Durée en secondes, 60 par défaut."}
+        }
+      },
+      "EmailVerification": {
+        "description": "Une seule preuve du même challenge et du même contexte. Le lien exige une confirmation explicite. Au cinquième échec OTP, fermer les deux voies.",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["challenge_id", "context_secret", "otp"],
+            "properties": {
+              "challenge_id": {"$ref": "#/components/schemas/ID"},
+              "context_secret": {"$ref": "#/components/schemas/Bytes32"},
+              "otp": {"type": "string", "pattern": "^[0-9]{6}$", "minLength": 6, "maxLength": 6}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["challenge_id", "context_secret", "link_token", "confirmed"],
+            "properties": {
+              "challenge_id": {"$ref": "#/components/schemas/ID"},
+              "context_secret": {"$ref": "#/components/schemas/Bytes32"},
+              "link_token": {"$ref": "#/components/schemas/Bytes32"},
+              "confirmed": {"type": "boolean", "const": true}
+            }
+          }
+        ]
+      }
+    },
+    "responses": {
+      "NoContent": {
+        "description": "Compte fermé et sessions invalidées.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        }
+      },
+      "Profile": {
+        "description": "État privé du titulaire. La déclaration ne confère aucun droit.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MyProfile"}}}
+      },
+      "BadRequest": {
+        "description": "Données invalides ou profil initial incomplet.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "request_id"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": ["invalid_request", "invalid_affiliation", "incomplete_profile"]
+                },
+                "request_id": {"$ref": "#/components/schemas/RequestID"}
+              }
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Preuve absente, expirée ou révoquée.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"},
+          "WWW-Authenticate": {"required": true, "schema": {"type": "string", "const": "Bearer"}}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "request_id"],
+              "properties": {
+                "code": {"type": "string", "enum": ["invalid_proof"]},
+                "request_id": {"$ref": "#/components/schemas/RequestID"}
+              }
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Profil incomplet, attestation, preuve récente ou habilitation requise. Personne ne revoit sa propre déclaration.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "request_id"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": ["onboarding_required", "verification_required", "reauthentication_required", "session_required", "club_role_required",
+                    "validator_required", "president_required", "school_agent_required", "self_review_forbidden",
+                    "global_admin_required", "publisher_required", "moderator_required"]
+                },
+                "request_id": {"$ref": "#/components/schemas/RequestID"}
+              }
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Profil absent ou hors audience.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "request_id"],
+              "properties": {
+                "code": {"type": "string", "enum": ["not_found"]},
+                "request_id": {"$ref": "#/components/schemas/RequestID"}
+              }
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Pseudonyme indisponible, adhésion requise ou transition refusée dans l'état courant.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "request_id"],
+              "properties": {
+                "code": {"type": "string", "enum": ["pseudonym_taken", "request_exists", "already_member", "request_closed",
+                  "not_member", "declaration_exists", "declaration_closed", "negative_balance",
+                  "club_name_taken", "integration_closed", "club_deactivated",
+                  "club_active", "presidency_transfer_required",
+                  "bde_exists", "already_exists", "content_hidden", "report_closed", "report_exists"]},
+                "request_id": {"$ref": "#/components/schemas/RequestID"}
+              }
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "Dépendance indisponible.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "request_id"],
+              "properties": {
+                "code": {"type": "string", "enum": ["unavailable"]},
+                "request_id": {"$ref": "#/components/schemas/RequestID"}
+              }
+            }
+          }
+        }
+      },
+      "Limited": {
+        "description": "Budget par compte dépassé : 60 recherches, consultations et éditions de profil par minute, ou publications, commentaires et signalements par heure. Réessayer après le délai indiqué.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"},
+          "Retry-After": {"$ref": "#/components/headers/RetryAfter"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "request_id"],
+              "properties": {
+                "code": {"type": "string", "enum": ["rate_limited"]},
+                "request_id": {"$ref": "#/components/schemas/RequestID"}
+              }
+            }
+          }
+        }
+      },
+      "EmailLimited": {
+        "description": "Limite par destination, IP ou contexte, ou délai de renvoi en cours.",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/RequestID"},
+          "Cache-Control": {"$ref": "#/components/headers/NoStore"},
+          "Retry-After": {"$ref": "#/components/headers/RetryAfter"}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "request_id"],
+              "properties": {
+                "code": {"type": "string", "enum": ["rate_limited"]},
+                "request_id": {"$ref": "#/components/schemas/RequestID"}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

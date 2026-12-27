@@ -1,0 +1,24 @@
+# Migration ponctuelle avec le rôle studysen_migrator, avant chaque démarrage
+# de l'API. Une migration échouée bloque le démarrage de l'API.
+[Unit]
+Description=Studysen migrations
+Requires=studysen-db.service
+After=studysen-db.service
+
+[Container]
+ContainerName=studysen-migrate
+Image=localhost/studysen-migrate:VERSION
+Network=studysen.network
+EnvironmentFile=/etc/studysen/migrate.env
+Environment=SSL_CERT_DIR=/etc/studysen/tls
+Volume=/etc/studysen/tls:/etc/studysen/tls:ro,Z
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# La base peut accepter des connexions quelques secondes après son démarrage.
+Restart=on-failure
+RestartSec=5

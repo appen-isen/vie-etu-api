@@ -321,7 +321,8 @@ Avec la pipeline, **toute la configuration vit dans l'environnement GitHub `prod
    - télécharge les images ;
    - extrait de l'image de migration (publiée et attestée) les fichiers de déploiement **de la même version** et les installe ;
    - applique la configuration ; au premier déploiement, il génère sur le serveur les mots de passe de la base et les clés IAM ;
-   - migre, redémarre l'API puis Caddy et vérifie la santé ;
+   - passe la main au `studysen-deploy` **de la version déployée** : un correctif du script de déploiement s'applique dès ce déploiement, pas au suivant ;
+   - attend que la base soit prête (y compris sa première initialisation), migre, redémarre l'API puis Caddy et vérifie la santé ;
 5. en cas d'échec de santé, il remet en service l'image **et la configuration** précédentes ;
 6. le job contrôle enfin que l'API publique répond `401` sur `/v1/me` (six essais sur une minute). Sinon, il redéploie la version qui était en service avant, annoncée par le serveur au début du déploiement, avec la configuration actuelle, et le job reste en échec.
 

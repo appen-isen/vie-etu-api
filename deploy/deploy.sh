@@ -14,18 +14,22 @@
 #
 # Étapes : télécharger les deux images ; avec une configuration, installer les
 # fichiers de déploiement de la même version, extraits de l'image de
-# migration ; migrer ; (re)démarrer l'API puis Caddy ; vérifier la santé. Si la
+# migration, puis continuer avec le script de cette version ; attendre la
+# base ; migrer ; (re)démarrer l'API puis Caddy ; vérifier la santé. Si la
 # migration échoue, rien n'est redémarré. Si l'API ne répond pas, l'image et
 # la configuration précédentes sont remises en service. Les migrations sont
 # additives : elles ne sont jamais annulées.
 set -Eeuo pipefail
 umask 077
 
-read_config=0
-if [[ ${1:-} == --config-stdin ]]; then
-    read_config=1
-    shift
-fi
+read_config=0 activate=0
+case ${1:-} in
+    --config-stdin) read_config=1; shift ;;
+    # Usage interne : suite d'un déploiement par le script de la version
+    # déployée (voir plus bas). Jamais accessible par la clé de la pipeline,
+    # dont la commande imposée commence par --config-stdin.
+    --activate) activate=1; shift ;;
+esac
 version=${1:-${SSH_ORIGINAL_COMMAND:-}}
 if (($# > 1)) || [[ ! $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "version invalide : attendu vX.Y.Z" >&2
@@ -121,41 +125,63 @@ edge_state() {
     done | sha256sum
 }
 
-work=$(mktemp -d)
 container=''
+if ((activate)); then
+    work=${STUDYSEN_WORK:-}
+    edge_changed=${STUDYSEN_EDGE_CHANGED:-}
+    if [[ ! -d $work/bundle || ! $edge_changed =~ ^[01]$ ]]; then
+        echo "--activate : usage interne de studysen-deploy" >&2
+        exit 2
+    fi
+else
+    work=$(mktemp -d)
+fi
 trap '[[ -z $container ]] || podman rm "$container" > /dev/null 2>&1; rm -rf -- "$work"' EXIT
 
-# La pipeline relit cette ligne pour revenir à cette version si l'API
-# publique ne répond pas après le déploiement.
-running=$(podman image inspect localhost/studysen-api:current \
-    --format '{{index .Config.Labels "org.opencontainers.image.version"}}' 2> /dev/null || true)
-if [[ $running =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    log "version en service avant le déploiement : $running"
-fi
-
-log "téléchargement de $version"
-podman pull "$registry:$version"
-podman pull "$registry-migrate:$version"
-
-edge_before=$(edge_state)
-if [[ -n $config ]]; then
-    # Les fichiers de déploiement voyagent dans l'image de migration, publiée
-    # et attestée par la pipeline : ils correspondent exactement à la version.
-    log "configuration et fichiers de $version"
-    container=$(podman create "$registry-migrate:$version")
-    podman cp "$container:/bundle/." "$work/bundle"
-    podman rm "$container" > /dev/null
-    container=''
-    install -d -m 0700 "$work/env"
-    if compgen -G "$etc/*.env" > /dev/null; then
-        cp -p -- "$etc"/*.env "$work/env/"
+if ((!activate)); then
+    # La pipeline relit cette ligne pour revenir à cette version si l'API
+    # publique ne répond pas après le déploiement.
+    running=$(podman image inspect localhost/studysen-api:current \
+        --format '{{index .Config.Labels "org.opencontainers.image.version"}}' 2> /dev/null || true)
+    if [[ $running =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        log "version en service avant le déploiement : $running"
     fi
-    flags=(--no-deploy)
-    [[ $mode == tunnel ]] && flags+=(--tunnel)
-    bash "$work/bundle/deploy/install.sh" "${flags[@]}" "$version" < /dev/null
+
+    log "téléchargement de $version"
+    podman pull "$registry:$version"
+    podman pull "$registry-migrate:$version"
+
+    edge_before=$(edge_state)
+    if [[ -n $config ]]; then
+        # Les fichiers de déploiement voyagent dans l'image de migration, publiée
+        # et attestée par la pipeline : ils correspondent exactement à la version.
+        log "configuration et fichiers de $version"
+        container=$(podman create "$registry-migrate:$version")
+        podman cp "$container:/bundle/." "$work/bundle"
+        podman rm "$container" > /dev/null
+        container=''
+        install -d -m 0700 "$work/env"
+        if compgen -G "$etc/*.env" > /dev/null; then
+            cp -p -- "$etc"/*.env "$work/env/"
+        fi
+        flags=(--no-deploy)
+        [[ $mode == tunnel ]] && flags+=(--tunnel)
+        bash "$work/bundle/deploy/install.sh" "${flags[@]}" "$version" < /dev/null
+    fi
+    edge_changed=0
+    [[ $(edge_state) == "$edge_before" ]] || edge_changed=1
+
+    if [[ -n $config ]]; then
+        # La suite (base, migration, démarrage, retour arrière) est celle de la
+        # version déployée : un correctif de ce script s'applique dès ce
+        # déploiement, et non au suivant. La configuration, déjà appliquée, ne
+        # passe pas au nouveau processus.
+        for key in $keys; do unset "$key"; done
+        trap - EXIT
+        STUDYSEN_WORK=$work STUDYSEN_EDGE_CHANGED=$edge_changed \
+            exec bash "$work/bundle/deploy/deploy.sh" --activate "$version"
+    fi
 fi
-edge_changed=0
-[[ $(edge_state) == "$edge_before" ]] || edge_changed=1
 
 edge=(studysen-caddy)
 [[ -e $units/studysen-cloudflared.container ]] && edge+=(studysen-cloudflared)

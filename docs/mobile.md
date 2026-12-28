@@ -12,6 +12,8 @@ Ce guide s'adresse aux développeurs de l'application [studysen](https://github.
 | Connexion | Code ou lien par courriel, puis session renouvelable : voir [sessions.md](sessions.md) |
 | Erreurs | Corps JSON `{"code": "…", "request_id": "…"}`. Se fier à `code`, stable, et afficher `request_id` dans les rapports de bug |
 
+Pendant le pilote, l'API est réservée aux testeurs : le téléphone doit avoir l'application Cloudflare One (WARP) connectée à l'organisation, sinon Cloudflare refuse la requête avant l'API ([détails](deploiement.md#réserver-lapi-aux-testeurs-du-pilote)).
+
 Toutes les routes métier exigent une session. Sans jeton, l'API répond `401 {"code":"invalid_proof"}`, même pour lister les clubs.
 
 ## Générer le client

@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/jackc/pgx/v5 v5.14.0
 	github.com/joho/godotenv v1.5.1
-	github.com/pb33f/libopenapi v0.45.2
+	github.com/pb33f/libopenapi v0.46.0
 	github.com/pb33f/libopenapi-validator v0.17.1
 	github.com/swaggest/swgui v1.8.9
 )

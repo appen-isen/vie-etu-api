@@ -1,11 +1,7 @@
 name: Release
 # Un tag vX.Y.Z sur master publie les images puis déploie après approbation
-# dans l'environnement GitHub « production ». Aucun test n'est relancé : le
-# commit a passé les vérifications de PR (exigées par la protection de
-# master) et la release attend le résultat de ci.yml sur ce même commit. Si
-# l'API publique ne répond pas après le déploiement, la version précédente
-# est redéployée. Le lancement manuel redéploie une version déjà publiée,
-# sans reconstruire.
+# dans l'environnement GitHub « production ». Le lancement manuel redéploie
+# une version déjà publiée (retour arrière), sans reconstruire.
 on:
   push:
     tags: ["v*.*.*"]

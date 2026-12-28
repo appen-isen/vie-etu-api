@@ -349,7 +349,7 @@ Le tunnel ne protège que contre des attaques réseau volumétriques, peu probab
 | --- | --- | --- | --- | --- |
 | `DEPLOY_HOST` | variable | oui | `203.0.113.10` | Serveur cible |
 | `DEPLOY_USER` | variable | oui | `studysen-deploy` | Compte SSH limité au déploiement |
-| `DEPLOY_SSH_KEY` | secret | oui | clé privée ed25519 | Clé de la pipeline |
+| `DEPLOY_SSH_KEY` | secret | oui | clé privée ed25519 (recommandée) ou RSA d'au moins 3072 bits, sans passphrase | Clé de la pipeline |
 | `DEPLOY_KNOWN_HOSTS` | secret | oui | sortie vérifiée de `ssh-keyscan` | Empêche une interception de la connexion SSH |
 | `STUDYSEN_MODE` | variable | non | `caddy` (défaut) ou `tunnel` | Mode de publication |
 | `STUDYSEN_DOMAIN` | variable | oui | `api.studysen.fr` | Nom public ; sert aussi à l'URL de l'environnement et au contrôle final |
@@ -370,6 +370,7 @@ Sur le poste d'administration, créer la clé de déploiement et relever l'empre
 
 ```bash
 ssh-keygen -t ed25519 -N '' -C studysen-ci -f studysen-ci
+# ou, si une clé RSA est imposée : ssh-keygen -t rsa -b 4096 -N '' -C studysen-ci -f studysen-ci
 # studysen-ci     : clé privée, pour le secret DEPLOY_SSH_KEY
 # studysen-ci.pub : clé publique, pour le serveur
 
@@ -383,11 +384,11 @@ Sur le serveur, après l'[étape 1](#1-préparer-le-serveur), en root :
 ```bash
 git clone --depth 1 https://github.com/appen-isen/vie-etu-api.git /root/vie-etu-api
 cd /root/vie-etu-api
-./deploy/install.sh --ci-key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5… studysen-ci"
+./deploy/install.sh --ci-key "$(cat studysen-ci.pub)"   # clé publique copiée sur le serveur
 # attendu : « compte studysen-deploy prêt pour la pipeline »
 ```
 
-Le script crée le compte système `studysen-deploy`, une règle sudo limitée à `/usr/local/sbin/studysen-deploy` (vérifiée par `visudo`), installe `studysen-deploy` et écrit `authorized_keys` avec une commande imposée :
+Inutile de créer le compte à l'avance : le script crée le compte système `studysen-deploy` s'il n'existe pas, une règle sudo limitée à `/usr/local/sbin/studysen-deploy` (vérifiée par `visudo`), installe `studysen-deploy` et écrit `authorized_keys` avec une commande imposée. Il n'accepte qu'une clé publique ed25519 ou RSA d'au moins 3072 bits, sur une ligne, sans option : il la décode avec `ssh-keygen` et refuse une clé tronquée, trop courte ou d'un autre type (DSA). La passphrase est absente par nécessité : la pipeline ne peut pas en saisir ; la clé est protégée par le secret d'environnement, l'approbation de chaque déploiement et la commande imposée.
 
 ```text
 command="sudo /usr/local/sbin/studysen-deploy --config-stdin \"$SSH_ORIGINAL_COMMAND\"",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA… studysen-ci

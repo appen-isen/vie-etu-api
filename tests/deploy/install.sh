@@ -154,7 +154,12 @@ status=0; install_run IAM_DOMAINS='ecole.fr;rm -rf /' || status=$?
 
 # Préparation du serveur pour la pipeline : compte limité, aucun secret créé.
 scenario ci
-key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5$(head -c 36 /dev/urandom | base64 | tr -d '\n') studysen-ci"
+# Vraies clés publiques, générées pour le test : install.sh les décode.
+keygen() { ssh-keygen -q -t "$1" ${2:+-b "$2"} -N '' -C studysen-ci -f "$work/key-$1${2:-}" && cat "$work/key-$1${2:-}.pub"; }
+key=$(keygen ed25519)
+rsa=$(keygen rsa 3072)
+weak_rsa=$(keygen rsa 2048)
+truncated=${rsa:0:200}
 status=0; ARGS="--ci-key" install_run || status=$?
 [[ $status == 2 && ! -e $DEST ]] || fail "option --ci-key sans valeur acceptée"
 env PATH="$work/bin:$PATH" DESTDIR="$DEST" STUDYSEN_QUADLET="$work/bin/quadlet" \
@@ -167,11 +172,21 @@ grep -qx 'studysen-deploy ALL=(root) NOPASSWD: /usr/local/sbin/studysen-deploy \
 { grep -q "useradd --system" "$STATE/calls" && grep -q "visudo -cqf" "$STATE/calls"; } || fail "compte ou règle sudo non vérifiés"
 [[ -x $DEST/usr/local/sbin/studysen-deploy && ! -e $(etc api.env) ]] || fail "préparation : fichiers inattendus"
 ! grep -q "podman pull" "$STATE/calls" || fail "déploiement lancé par la préparation"
-for bad in "ssh-rsa AAAAB3NzaC1yc2E studysen" "$key"$'\ncommand="sh"' "$key extra words"; do
+for bad in "ssh-rsa AAAAB3NzaC1yc2E studysen" "$truncated" "$weak_rsa" "$key"$'\ncommand="sh"' "$key extra words" \
+    "from=\"0.0.0.0/0\" $key" "ssh-dss AAAAB3NzaC1kc3M studysen"; do
     status=0
     env PATH="$work/bin:$PATH" DESTDIR="$DEST-bad" STUDYSEN_QUADLET="$work/bin/quadlet" \
         bash "$root/deploy/install.sh" --ci-key "$bad" > "$STATE/out" 2>&1 < /dev/null || status=$?
-    [[ $status == 2 && ! -e $DEST-bad/home ]] || fail "clé refusable acceptée"
+    [[ $status == 2 && ! -e $DEST-bad/home ]] || fail "clé refusable acceptée : ${bad:0:30}"
 done
+grep -q "3072 au minimum" <(env PATH="$work/bin:$PATH" DESTDIR="$DEST-bad" STUDYSEN_QUADLET="$work/bin/quadlet" \
+    bash "$root/deploy/install.sh" --ci-key "$weak_rsa" 2>&1 < /dev/null) || fail "clé RSA faible sans explication"
 
-echo "Installation : 12 scénarios réussis"
+# Clé RSA d'au moins 3072 bits : acceptée, avec la même commande imposée.
+scenario ci-rsa
+env PATH="$work/bin:$PATH" DESTDIR="$DEST" STUDYSEN_QUADLET="$work/bin/quadlet" \
+    bash "$root/deploy/install.sh" --ci-key "$rsa" > "$STATE/out" 2>&1 < /dev/null || fail "clé RSA 3072 refusée"
+[[ $(cat "$DEST/home/studysen-deploy/.ssh/authorized_keys") == *"--config-stdin"*",no-pty,"*" $rsa" ]] ||
+    fail "authorized_keys RSA inattendu"
+
+echo "Installation : 13 scénarios réussis"

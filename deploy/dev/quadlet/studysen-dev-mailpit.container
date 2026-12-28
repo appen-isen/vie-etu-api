@@ -1,0 +1,21 @@
+# Collecteur des courriels de l'instance de développement : rien ne part vers
+# Internet. SMTP sur TLS implicite et authentifié pour l'API ; interface web
+# protégée par mot de passe, publiée par le tunnel de développement.
+[Unit]
+Description=Studysen développement : collecteur de courriels
+
+[Container]
+ContainerName=studysen-dev-mailpit
+Image=docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+Network=studysen-dev.network
+Volume=/etc/studysen-dev/mailpit:/etc/mailpit:ro,Z
+Exec=--smtp-tls-cert /etc/mailpit/smtp.pem --smtp-tls-key /etc/mailpit/smtp.key --smtp-require-tls --smtp-auth-file /etc/mailpit/smtp-auth --ui-auth-file /etc/mailpit/ui-auth --database :memory: --max 500 --disable-version-check
+NoNewPrivileges=true
+PodmanArgs=--memory=96m
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

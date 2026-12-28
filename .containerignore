@@ -10,3 +10,4 @@
 !deploy/
 !scripts/roles.sql
 !scripts/database.psql
+!scripts/seed.sql

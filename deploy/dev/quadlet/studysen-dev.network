@@ -1,0 +1,5 @@
+# Réseau de l'instance de développement partagée, séparé de celui de la
+# production (10.89.40.0/24) : aucun conteneur de l'une ne joint l'autre.
+[Network]
+NetworkName=studysen-dev
+Subnet=10.89.41.0/24

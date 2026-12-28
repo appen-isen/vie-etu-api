@@ -46,6 +46,8 @@ change internal/clubs/clubs_test.go "feat: test unitaire"
 change .github/workflows/ci.yml "ci: ajuster"
 change deploy/env.example "feat: exemple"
 expect "" "tests, workflows ou modèle d'environnement publiés"
+change deploy/dev/install.sh "feat(deploy): instance de développement"
+expect "" "instance de développement publiée en production"
 
 change internal/hours/hours.go "refactor(hours): simplifier"
 expect v0.1.1 "correctif"
@@ -89,4 +91,4 @@ status=0; next > /dev/null || status=$?
 status=0; (cd "$work" && bash "$root/scripts/release-version.sh" inconnu 2> /dev/null) || status=$?
 [[ $status == 2 ]] || { echo "échec : commit inconnu accepté" >&2; exit 1; }
 
-echo "Versions : 16 scénarios réussis"
+echo "Versions : 17 scénarios réussis"

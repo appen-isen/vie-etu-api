@@ -92,6 +92,7 @@ test-deploy:
 	bash tests/deploy/backup.sh
 	bash tests/deploy/install.sh
 	bash tests/deploy/release-version.sh
+	bash tests/deploy/dev.sh
 
 vet:
 	go vet ./...

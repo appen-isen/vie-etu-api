@@ -16,7 +16,10 @@ Volume=/etc/studysen/pg_hba.conf:/etc/studysen/pg_hba.conf:ro,Z
 EnvironmentFile=/etc/studysen/db.env
 Environment=POSTGRES_DB=studysen
 Exec=postgres -c listen_addresses= -c hba_file=/etc/studysen/pg_hba.conf -c password_encryption=scram-sha-256
-HealthCmd=pg_isready -U postgres -d studysen
+# Sain seulement quand le serveur final (PID 1, après les scripts
+# d'initialisation) est prêt. Lit postmaster.pid sans se connecter : aucune
+# authentification à journaliser toutes les 10 secondes.
+HealthCmd=head -n 1 /var/lib/postgresql/data/postmaster.pid | grep -qx 1 && sed -n 8p /var/lib/postgresql/data/postmaster.pid | grep -q ready
 HealthInterval=10s
 NoNewPrivileges=true
 ShmSize=128m

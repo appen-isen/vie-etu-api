@@ -23,6 +23,7 @@ case "$1" in
     cp) mkdir -p "$3/deploy" "$3/scripts" && cp -r "$ROOT/deploy/." "$3/deploy/" &&
         cp "$ROOT/scripts/roles.sql" "$ROOT/scripts/database.psql" "$3/scripts/" ;;
     rm) ;;
+    healthcheck) [[ ${DB_FAIL:-0} != 1 ]] ;;
     image)
         if [[ $2 == inspect ]]; then
             # Étiquette de version de l'image désignée par le tag.
@@ -93,8 +94,17 @@ HEALTHY="$registry:v1.0.0" SSH_ORIGINAL_COMMAND=v1.0.0 deploy || fail "premier d
 [[ ! -f "$STATE/tags/localhost_studysen-api_previous" ]] || fail "version précédente inventée"
 ! grep -q "version en service avant" "$STATE/out" || fail "version en service inventée au premier déploiement"
 grep -q "systemctl restart studysen-migrate.service" "$STATE/calls" || fail "migration absente"
+[[ $(grep -n "start studysen-db.service" "$STATE/calls" | cut -d: -f1) -lt $(grep -n "healthcheck run studysen-db" "$STATE/calls" | head -1 | cut -d: -f1) &&
+    $(grep -n "healthcheck run studysen-db" "$STATE/calls" | tail -1 | cut -d: -f1) -lt $(grep -n migrate.service "$STATE/calls" | cut -d: -f1) ]] ||
+    fail "migration lancée sans attendre la base"
 [[ $(grep -n migrate.service "$STATE/calls" | cut -d: -f1) -lt $(grep -n api.service "$STATE/calls" | cut -d: -f1) ]] ||
     fail "API redémarrée avant la migration"
+
+scenario database v1.0.0
+status=0; DB_FAIL=1 HEALTHY="$registry:v1.1.0" deploy v1.1.0 || status=$?
+[[ $status == 1 ]] || fail "base indisponible ignorée"
+! grep -q "restart studysen-migrate" "$STATE/calls" || fail "migration lancée avant que la base soit prête"
+[[ $(tag localhost/studysen-migrate:current) == "$registry-migrate:v1.0.0" ]] || fail "migrateur promu malgré la base indisponible"
 
 scenario upgrade v1.0.0
 HEALTHY="$registry:v1.1.0" deploy v1.1.0 || fail "mise à jour"
@@ -173,4 +183,4 @@ HEALTHY="$registry:v1.1.0" PATH="$work/bin:$PATH" STUDYSEN_HEALTH_ATTEMPTS=2 \
     bash "$root/deploy/deploy.sh" v1.1.0 > "$STATE/out" 2>&1 <<< "IAM_DOMAINS=pirate.fr" || fail "déploiement manuel"
 { [[ ! -e $(env_file api.env) ]] && ! grep -q "podman create" "$STATE/calls"; } || fail "entrée standard lue sans --config-stdin"
 
-echo "Déploiement : 12 scénarios réussis"
+echo "Déploiement : 13 scénarios réussis"

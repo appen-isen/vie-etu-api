@@ -16,7 +16,7 @@ cd /root/vie-etu-api
 
 Le script pose six questions, génère tous les mots de passe et clés sans les afficher, installe et démarre les services, puis active les sauvegardes. Il ne reste ensuite qu'à désigner le [premier administrateur](#5-premier-campus-et-administrateur-appen) et à brancher la [copie des sauvegardes hors serveur](#copie-hors-serveur-chiffrée-restic).
 
-**Avec la pipeline**, c'est encore plus court : toute la configuration est saisie une fois dans l'environnement GitHub `production`, le serveur est préparé par `./deploy/install.sh --ci-key '<clé publique>'`, et chaque tag `vX.Y.Z` déploie après approbation. Voir [Pipeline jusqu'à la production](#pipeline-jusquà-la-production). Le mode par défaut est **Caddy exposé**, [pourquoi](#caddy-exposé-ou-cloudflare-tunnel--le-défaut-retenu).
+**Avec la pipeline**, c'est encore plus court : toute la configuration est saisie une fois dans l'environnement GitHub `production`, le serveur est préparé par `./deploy/install.sh --ci-key '<clé publique>'`, et chaque fusion qui modifie le code de production est versionnée et déployée après approbation. Voir [Pipeline jusqu'à la production](#pipeline-jusquà-la-production). Le mode par défaut est **Caddy exposé**, [pourquoi](#caddy-exposé-ou-cloudflare-tunnel--le-défaut-retenu).
 
 ## Sommaire
 
@@ -307,7 +307,7 @@ Chaque vérification tourne **une seule fois** par changement :
 | --- | --- | --- | --- |
 | `pr.yml` | PR vers `master` ou `develop` | Ce qui protège la production : tests unitaires, `-race` et scripts serveur ; govulncheck et Gitleaks ; intégration PostgreSQL et couverture ; construction des images, Trivy, validation Caddy, Quadlet et systemd | La PR ne peut pas être fusionnée (jobs exigés par la protection de branche) |
 | `ci.yml` | push sur `master` ou `develop` (après fusion) | Le reste : format, `go vet`, golangci-lint, Staticcheck et code mort, actionlint, contrat OpenAPI, `go mod tidy` | Une **PR de retour arrière** est ouverte automatiquement (`revert/<commit>`) |
-| `release.yml` | tag `vX.Y.Z` présent sur `master` | Ne relance aucun test : attend que `ci.yml` ait réussi sur le commit du tag, puis construit, analyse et publie les deux images sur GHCR avec attestation de provenance, et déploie après approbation | Tag refusé si la CI du commit a échoué ; après déploiement, **retour automatique à la version précédente** si l'API publique ne répond pas |
+| `release.yml` | `ci.yml` réussie sur `master` (après fusion) | Ne relance aucun test. S'arrête si aucun fichier déterminant n'a changé ; sinon calcule la version, construit, analyse, publie et atteste les images, **crée le tag et la release**, puis déploie après approbation ([détails](#versions-et-tags-automatiques)) | Rien n'est publié si la CI a échoué ; après déploiement, **retour automatique à la version précédente** si l'API publique ne répond pas |
 | `release.yml` (lancement manuel) | *Run workflow* avec une version | Redéploie une version déjà publiée, sans reconstruire : retour arrière ou réapplication de la configuration | Version refusée si le tag n'est pas sur `master` ou si les images ne sont pas attestées |
 
 Les retours arrière restent sous contrôle humain là où ils touchent au code : la PR de retour arrière n'est fusionnée qu'après revue (la fermer si un correctif arrive à la place). GitHub ne lance pas les workflows sur une PR ouverte par le jeton de la pipeline : pour obtenir les vérifications de `pr.yml` sur cette PR, la fermer puis la rouvrir. Activer *Settings → Actions → General → Allow GitHub Actions to create and approve pull requests* pour que la pipeline puisse l'ouvrir.
@@ -406,7 +406,7 @@ ssh -i studysen-ci studysen-deploy@203.0.113.10 'ls /'
 
 Dans l'interface :
 
-1. *Settings → Environments → New environment* `production` : cocher *Required reviewers* (le mainteneur), et dans *Deployment branches and tags* n'autoriser que les tags `v*` (et `master` pour le lancement manuel).
+1. *Settings → Environments → New environment* `production` : cocher *Required reviewers* (le mainteneur), et dans *Deployment branches and tags* n'autoriser que `master` (la release et le redéploiement manuel s'exécutent sur `master`).
 2. Dans cet environnement, ajouter les variables et secrets du [tableau](#variables-et-secrets-de-lenvironnement-production).
 3. *Settings → Rules → Rulesets* : protéger `master` (pas de push direct, branche à jour avant fusion, jobs de `pr.yml` exigés : *Tests unitaires, concurrence et scripts serveur*, *Vulnérabilités et secrets*, *Intégration PostgreSQL et couverture*, *Image et analyse*) et les tags `v*` (voir ci-dessous).
 
@@ -420,7 +420,6 @@ gh api -X PUT "repos/$repo/environments/production" --input - <<EOF
 {"reviewers":[{"type":"User","id":$(gh api users/<login du mainteneur> --jq .id)}],
  "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 EOF
-gh api -X POST "repos/$repo/environments/production/deployment-branch-policies" -f name='v*' -f type=tag
 gh api -X POST "repos/$repo/environments/production/deployment-branch-policies" -f name=master -f type=branch
 
 # Variables (valeurs non secrètes)
@@ -444,21 +443,42 @@ shred -u studysen-ci                            # la clé privée ne vit plus qu
 
 Pour le tunnel : `gh variable set STUDYSEN_MODE "${env[@]}" --body tunnel` et `gh secret set TUNNEL_TOKEN "${env[@]}"`.
 
-### Gestion des versions et des tags
+### Versions et tags automatiques
 
-- **Format** : `vMAJEUR.MINEUR.CORRECTIF` ([SemVer](https://semver.org/lang/fr/)). Correctif pour une correction sans changement de contrat, mineur pour un ajout compatible (nouvelle route, migration additive), majeur pour une rupture du contrat de l'API mobile. La pipeline refuse tout autre format et tout tag dont le commit n'est pas sur `master`.
-- **Un tag est immuable** : une version publiée n'est jamais déplacée ni supprimée ; une correction donne une nouvelle version. Les images GHCR portent le même tag et une attestation de provenance.
-- **Tags signés**, créés par le mainteneur depuis `master` à jour.
+Personne ne crée de tag à la main : la pipeline décide s'il faut une nouvelle version, la numérote et crée le tag.
 
-Protéger les tags `v*` par deux règles : seuls les administrateurs du dépôt (rôle `5`) en créent, et **personne**, administrateurs compris, ne peut déplacer ni supprimer un tag publié.
+1. Une PR est fusionnée sur `master` ; `ci.yml` passe sur le commit fusionné.
+2. `release.yml` démarre alors (`workflow_run`) et lance [`scripts/release-version.sh`](../scripts/release-version.sh) sur ce commit.
+3. Le script ne retient que les commits, depuis le dernier tag, qui touchent un **fichier déterminant** pour la production :
+
+   | Déclenche une mise en production | Ne déclenche rien |
+   | --- | --- |
+   | `cmd/`, `internal/` (hors `*_test.go`), `api/`, `migrations/`, `go.mod`, `go.sum`, `Containerfile`, `.containerignore`, `deploy/` (hors `env.example`), `scripts/roles.sql`, `scripts/database.psql` | documentation, `README.md`, `tests/`, tests Go, `.github/`, `Makefile`, scripts de développement |
+
+   Aucun fichier déterminant : la release s'arrête avec la note « pas de mise en production ».
+4. Le numéro suit [SemVer](https://semver.org/lang/fr/) d'après les [Conventional Commits](https://www.conventionalcommits.org/fr/) retenus :
+
+   | Commit | Version suivante, depuis `v0.4.2` | depuis `v1.4.2` |
+   | --- | --- | --- |
+   | `fix:`, `refactor:`, `perf:`, `chore(deps):`… | `v0.4.3` | `v1.4.3` |
+   | `feat:` | `v0.5.0` | `v1.5.0` |
+   | `feat!:`, `fix(api)!:` ou `BREAKING CHANGE:` dans le corps | `v0.5.0` (avant 1.0, une rupture reste mineure) | `v2.0.0` |
+
+   Le changement le plus fort l'emporte. Premier tag : `v0.1.0`. Le passage à `v1.0.0` est une décision humaine : ajouter le pied `Release-As: v1.0.0` au message du commit (ou de la fusion) concerné. Un numéro inférieur au calcul est refusé.
+5. Les images sont construites, analysées par Trivy, publiées sur GHCR et attestées ; **ensuite seulement**, le tag annoté `vX.Y.Z` et la release GitHub (notes générées depuis la version précédente) sont créés.
+6. Le déploiement attend l'approbation du mainteneur dans l'environnement `production`.
+
+Le tag est immuable : une version publiée n'est jamais déplacée ni supprimée, une correction donne une nouvelle version. Deux règles protègent les tags `v*`. Seuls les administrateurs du dépôt (rôle `5`) et l'application GitHub Actions en créent. Personne, administrateurs compris, ne peut déplacer ni supprimer un tag publié :
 
 ```bash
 repo=appen-isen/vie-etu-api
-gh api -X POST "repos/$repo/rulesets" --input - <<'EOF'
+actions=$(gh api /apps/github-actions --jq .id)     # identifiant de l'application GitHub Actions
+gh api -X POST "repos/$repo/rulesets" --input - <<EOF
 {"name":"versions : création","target":"tag","enforcement":"active",
  "conditions":{"ref_name":{"include":["refs/tags/v*"],"exclude":[]}},
  "rules":[{"type":"creation"}],
- "bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]}
+ "bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"},
+                  {"actor_id":$actions,"actor_type":"Integration","bypass_mode":"always"}]}
 EOF
 gh api -X POST "repos/$repo/rulesets" --input - <<'EOF'
 {"name":"versions : immuables","target":"tag","enforcement":"active",
@@ -471,16 +491,20 @@ gh api "repos/$repo/rulesets" --jq '.[] | [.name, .target, .enforcement] | @tsv'
 
 ### Publier une version
 
-```bash
-git switch master && git pull --ff-only
-git log --oneline "$(git describe --tags --abbrev=0)"..HEAD   # changements depuis la dernière version
-git tag -s v0.1.0 -m "v0.1.0"
-git push origin v0.1.0
+Fusionner la PR, c'est tout :
 
-gh run watch --repo appen-isen/vie-etu-api        # suivre la release
+```bash
+gh pr merge <numéro> --repo appen-isen/vie-etu-api --merge
+gh run watch --repo appen-isen/vie-etu-api        # CI après fusion, puis release
+gh release list --repo appen-isen/vie-etu-api --limit 3
 ```
 
-Puis approuver le job *Déployer en production* : onglet *Actions* → la release → *Review deployments* → *Approve and deploy*.
+Puis approuver le job *Déployer en production* : onglet *Actions* → la release → *Review deployments* → *Approve and deploy*. Prévoir la version avant de fusionner, depuis un clone à jour :
+
+```bash
+git fetch --tags origin && bash scripts/release-version.sh origin/master
+# exemple : 3 commit(s) déterminant(s) depuis v0.4.2, minor : v0.5.0
+```
 
 Vérifier la provenance d'une image publiée :
 
@@ -658,7 +682,7 @@ Garder `IAM_TRUSTED_PROXIES=10.89.40.0/24` : Caddy relaie l'adresse réelle du c
 | Journaux de l'API | `journalctl -u studysen-api -f` (JSON, sans secret) ; filtrer une requête : `journalctl -u studysen-api -g '<X-Request-ID>'` |
 | Journaux d'accès | `journalctl -u studysen-caddy -f` |
 | État des services | `systemctl --no-pager status 'studysen-*'` |
-| Mise à jour | Pousser un tag `vX.Y.Z` puis approuver le déploiement dans GitHub ; à la main : `studysen-deploy v0.2.0` |
+| Mise à jour | Fusionner la PR : la pipeline versionne et publie, puis approuver le déploiement dans GitHub ; à la main : `studysen-deploy v0.2.0` |
 | Changer la configuration | Modifier la variable ou le secret dans l'environnement `production`, puis [redéployer la version en service](#redéployer-une-version-existante-retour-arrière-nouvelle-configuration) |
 | Retour arrière | Automatique si l'API ne répond pas après le déploiement (image et configuration) ; sinon [redéployer la version précédente](#redéployer-une-version-existante-retour-arrière-nouvelle-configuration) ou `studysen-deploy <version précédente>`. Les migrations sont additives et ne sont jamais annulées |
 | Version en service | `podman image inspect localhost/studysen-api:current --format '{{index .Labels "org.opencontainers.image.version"}}'` |

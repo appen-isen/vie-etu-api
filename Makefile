@@ -85,11 +85,13 @@ test:
 test-integration:
 	bash tests/integration/run.sh
 
-# Scripts serveur (installation, déploiement, sauvegarde), avec des doublures de podman et systemctl.
+# Scripts serveur (installation, déploiement, sauvegarde) avec des doublures de podman et
+# systemctl, et calcul de version de la release sur un dépôt Git jetable.
 test-deploy:
 	bash tests/deploy/run.sh
 	bash tests/deploy/backup.sh
 	bash tests/deploy/install.sh
+	bash tests/deploy/release-version.sh
 
 vet:
 	go vet ./...

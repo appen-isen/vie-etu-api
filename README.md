@@ -39,7 +39,7 @@ Suite : [guide de développement](docs/developpement.md).
 
 Un seul serveur Linux avec Podman, PostgreSQL sans réseau et Caddy (HTTPS automatique), uniquement des composants libres et gratuits.
 
-- **Avec la pipeline (recommandé)** : saisir la configuration dans l'environnement GitHub `production`, préparer le serveur une fois avec `./deploy/install.sh --ci-key '<clé publique>'`, puis pousser un tag signé `vX.Y.Z` et approuver le déploiement.
+- **Avec la pipeline (recommandé)** : saisir la configuration dans l'environnement GitHub `production`, préparer le serveur une fois avec `./deploy/install.sh --ci-key '<clé publique>'`, puis fusionner sur `master` : la pipeline ignore les changements sans effet sur la production (documentation, tests), calcule la version depuis les Conventional Commits, crée le tag et déploie après approbation.
 - **À la main** : `./deploy/install.sh v0.1.0` depuis un clone du dépôt sur le serveur ; le script pose six questions et génère tous les secrets.
 
 Les sauvegardes chiffrées, le Cloudflare Tunnel (optionnel) et le retour arrière sont décrits dans le [guide de mise en production](docs/deploiement.md).

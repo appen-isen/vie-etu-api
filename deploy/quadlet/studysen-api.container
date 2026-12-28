@@ -6,13 +6,11 @@ After=studysen-migrate.service
 
 [Container]
 ContainerName=studysen-api
-Image=localhost/studysen-api:VERSION
+# Image activée par studysen-deploy (deploy/deploy.sh).
+Image=localhost/studysen-api:current
 Network=studysen.network
 EnvironmentFile=/etc/studysen/api.env
-# Autorité privée de PostgreSQL, ajoutée aux autorités publiques du système
-# (nécessaires au relais SMTP).
-Environment=SSL_CERT_DIR=/etc/studysen/tls
-Volume=/etc/studysen/tls:/etc/studysen/tls:ro,Z
+Volume=studysen-db-socket.volume:/run/postgresql
 ReadOnly=true
 NoNewPrivileges=true
 DropCapability=all

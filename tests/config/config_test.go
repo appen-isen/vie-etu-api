@@ -108,6 +108,40 @@ func TestProductionRejectsPlaintext(t *testing.T) {
 	}
 }
 
+func TestDatabaseSocket(t *testing.T) {
+	const socketURL = "postgres://api:secret@/app?host=/run/postgresql"
+	for _, env := range []string{"dev", "production"} {
+		t.Run("accepté en "+env, func(t *testing.T) {
+			prepare(t, env, "DATABASE_URL="+socketURL)
+			if env == "production" {
+				t.Setenv("DATABASE_URL", socketURL)
+			}
+			cfg, err := config.Load()
+			if err != nil || cfg.DatabaseURL != socketURL {
+				t.Fatalf("socket local refusé : %v", err)
+			}
+		})
+	}
+	for name, raw := range map[string]string{
+		"hôte et socket":       "postgres://api:secret@remote/app?host=/run/postgresql",
+		"port et socket":       "postgres://api:secret@:5432/app?host=/run/postgresql",
+		"chemin relatif":       "postgres://api:secret@/app?host=run/postgresql",
+		"chemin non canonique": "postgres://api:secret@/app?host=/run/../etc",
+		"caractère spécial":    "postgres://api:secret@/app?host=/run/post%00gres",
+		"socket et sslmode":    "postgres://api:secret@/app?host=/run/postgresql&sslmode=disable",
+		"socket répété":        "postgres://api:secret@/app?host=/run/a&host=/run/b",
+		"sans hôte ni socket":  "postgres://api:secret@/app?sslmode=verify-full",
+	} {
+		t.Run(name, func(t *testing.T) {
+			prepare(t, "production", "")
+			t.Setenv("DATABASE_URL", raw)
+			if _, err := config.Load(); err == nil || strings.Contains(err.Error(), "secret") {
+				t.Fatal("URL acceptée ou erreur sensible")
+			}
+		})
+	}
+}
+
 func TestEmailPilot(t *testing.T) {
 	prepare(t, "dev", "DATABASE_URL="+devURL+"\nIAM_EMAIL=mailpit")
 	cfg, err := config.Load()
@@ -195,8 +229,14 @@ func TestEmailSMTP(t *testing.T) {
 				}
 				t.Setenv("IAM_DOMAINS", "etu.isen-ouest.fr")
 				t.Setenv("IAM_TRUSTED_PROXIES", "10.89.40.0/24,fd00::/64")
+				// L'expéditeur n'est jamais déduit du domaine étudiant en production.
+				if _, err := config.Load(); err == nil {
+					t.Fatal("expéditeur implicite accepté en production")
+				}
+				t.Setenv("IAM_SMTP_FROM", "no-reply@studysen.fr")
 				cfg, err := config.Load()
-				if err != nil || cfg.Email.LinkOrigin != "https://studysen.isen-ouest.fr" || len(cfg.Email.TrustedProxies) != 2 {
+				if err != nil || cfg.Email.LinkOrigin != "https://studysen.isen-ouest.fr" || len(cfg.Email.TrustedProxies) != 2 ||
+					cfg.Email.SMTPFrom != "no-reply@studysen.fr" {
 					t.Fatal("relais SMTP réel refusé en production")
 				}
 				return
@@ -217,6 +257,8 @@ func TestEmailSMTP(t *testing.T) {
 		{"IAM_LINK_ORIGIN", "http://insecure.example.org"}, {"IAM_LINK_ORIGIN", "https://hote/chemin"},
 		{"IAM_TRUSTED_PROXIES", "10.89.40.1/24"}, {"IAM_TRUSTED_PROXIES", "0.0.0.0/0"}, {"IAM_TRUSTED_PROXIES", "proxy"},
 		{"IAM_TRUSTED_PROXIES", "10.89.40.0/24,"},
+		{"IAM_SMTP_FROM", "no-reply@studysen.fr\r\nBcc: x@evil.example"}, {"IAM_SMTP_FROM", "Studysen <no-reply@studysen.fr>"},
+		{"IAM_SMTP_FROM", "no-reply"}, {"IAM_SMTP_FROM", "é@studysen.fr"},
 	} {
 		t.Run("refus "+tc.key+"="+tc.val, func(t *testing.T) {
 			prepare(t, "dev", "DATABASE_URL="+devURL)

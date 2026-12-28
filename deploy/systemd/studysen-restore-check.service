@@ -1,0 +1,9 @@
+[Unit]
+Description=Vérification de restauration de la dernière sauvegarde Studysen
+After=studysen-backup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/studysen-restore-check
+TimeoutStartSec=30min
+Nice=10

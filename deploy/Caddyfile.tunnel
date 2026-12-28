@@ -1,0 +1,34 @@
+# Variante Cloudflare Tunnel : TLS terminé par Cloudflare, Caddy écoute en
+# HTTP sur le réseau privé et n'est joignable que par cloudflared.
+{
+	auto_https off
+	servers {
+		# cloudflared est sur le réseau privé : Caddy conserve X-Forwarded-For,
+		# où Cloudflare a placé l'adresse réelle du client.
+		trusted_proxies static 10.89.40.0/24
+		client_ip_headers Cf-Connecting-Ip X-Forwarded-For
+	}
+}
+
+:80 {
+	encode zstd gzip
+	request_body {
+		max_size 64KB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	@probes path /health /live /dev/*
+	respond @probes 404
+	reverse_proxy studysen-api:8080 {
+		health_uri /live
+		health_interval 15s
+	}
+	log {
+		output stdout
+		format json
+	}
+}

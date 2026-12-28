@@ -32,5 +32,6 @@ IAM_DOMAINS=campus.example.test,info.example.test
 # IAM_SMTP_PORT=465
 # IAM_SMTP_USER=
 # IAM_SMTP_PASSWORD=
+# IAM_SMTP_FROM=no-reply@studysen.fr
 # IAM_LINK_ORIGIN=https://login.studysen.example.test
 EOF

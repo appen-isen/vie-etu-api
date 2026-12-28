@@ -34,7 +34,7 @@ Le protocole de recette de la connexion est dans [iam-email.md](iam-email.md). U
 Il n'y a qu'un fichier local, `.env`, créé par `make setup` avec les droits 0600 et jamais versionné ; `.env.example` sert de modèle. En développement, `.env` est lu et les variables du shell priment. En production, seul l'environnement injecté compte.
 
 - `APP_ENV` vaut `dev` ou `production` ; il est obligatoire.
-- `DATABASE_URL` : URL PostgreSQL avec `sslmode` comme seul paramètre. En développement, hôte local et `disable` ou `verify-full` ; en production, `verify-full` obligatoire.
+- `DATABASE_URL` : URL PostgreSQL avec un seul paramètre. En TCP, `sslmode` : en développement, hôte local et `disable` ou `verify-full` ; en production, `verify-full` obligatoire. Par socket Unix (forme retenue en production), l'URL n'a ni hôte ni port et `host` désigne le répertoire du socket : `postgres://studysen_api:…@/studysen?host=/run/postgresql`.
 - `HTTP_PORT` : de 1 à 65535, 8080 par défaut.
 - `IAM_EMAIL` (`mailpit` ou `smtp`) active la connexion ; les autres clés `IAM_*` sont décrites dans [sessions.md](sessions.md#configuration-du-serveur).
 
@@ -54,6 +54,7 @@ Les réponses portent `X-Request-ID`. Les journaux JSON sur stdout donnent la ro
 | `make test` | Tests unitaires et de contrat, sans base |
 | `make docs` | Contrat OpenAPI comparé au routeur |
 | `make check` | Format, vet, build, tests, lint (golangci-lint, staticcheck, code mort U1000, actionlint), couverture, sécurité (govulncheck, Gitleaks), `-race` |
+| `make test-deploy` | Script de déploiement serveur, avec des doublures de `podman` et `systemctl` |
 | `make test-integration` | PostgreSQL et Mailpit éphémères : migrations, droits, restauration, parcours HTTP, pannes et signaux |
 | `make coverage-all` | Couverture combinée unitaire et intégration |
 

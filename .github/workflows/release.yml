@@ -121,9 +121,9 @@ jobs:
           git rev-parse -q --verify "refs/tags/$VERSION" > /dev/null || { echo "::error::tag $VERSION absent"; exit 1; }
           git merge-base --is-ancestor "refs/tags/$VERSION^{commit}" origin/master || { echo "::error::$VERSION n'est pas sur master"; exit 1; }
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for image in "$IMAGE" "$IMAGE-migrate"; do
-            gh attestation verify "oci://$image:$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null ||
-              { echo "::error::$image:$VERSION absente ou sans attestation de cette pipeline"; exit 1; }
+          for ref in "$IMAGE:$VERSION" "$IMAGE-migrate:$VERSION"; do
+            gh attestation verify "oci://$ref" --repo "$GITHUB_REPOSITORY" > /dev/null ||
+              { echo "::error::$ref absente ou sans attestation de cette pipeline"; exit 1; }
           done
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 

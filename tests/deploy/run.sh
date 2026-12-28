@@ -21,7 +21,9 @@ case "$1" in
     create) echo bundle-container ;;
     # L'image de migration porte les fichiers de déploiement de sa version.
     cp) mkdir -p "$3/deploy" "$3/scripts" && cp -r "$ROOT/deploy/." "$3/deploy/" &&
-        cp "$ROOT/scripts/roles.sql" "$ROOT/scripts/database.psql" "$3/scripts/" ;;
+        cp "$ROOT/scripts/roles.sql" "$ROOT/scripts/database.psql" "$3/scripts/" &&
+        # Simule une version dont le script de déploiement a changé.
+        sed -i 's/^log "démarrage de la base"$/log "script de la version déployée${IAM_SMTP_PASSWORD:+ avec la configuration}"; &/' "$3/deploy/deploy.sh" ;;
     rm) ;;
     healthcheck) [[ ${DB_FAIL:-0} != 1 ]] ;;
     image)
@@ -151,6 +153,7 @@ grep -qx "IAM_DOMAINS=etudiant.ecole.fr" "$(env_file api.env)" || fail "configur
 grep -q "^IAM_EMAIL_KEY=[0-9a-f]\{64\}$" "$(env_file api.env)" || fail "clés IAM non générées sur le serveur"
 [[ -f $DESTDIR/etc/containers/systemd/studysen-db-socket.volume ]] || fail "unités de la version non installées"
 grep -q "podman cp bundle-container:/bundle/. " "$STATE/calls" || fail "fichiers non extraits de l'image de migration"
+grep -q "script de la version déployée$" "$STATE/out" || fail "activation par l'ancien script, ou configuration transmise au nouveau"
 grep -q "systemctl restart studysen-caddy" "$STATE/calls" || fail "Caddy non démarré"
 ! grep -qF -- "$smtp_secret" "$STATE/out" "$STATE/calls" || fail "secret affiché"
 
@@ -177,10 +180,16 @@ HEALTHY="$registry:v1.3.0" pipeline v1.3.0 || fail "bascule vers le tunnel"
 [[ -f $DESTDIR/etc/containers/systemd/studysen-cloudflared.container ]] || fail "unité du tunnel absente"
 grep -q "systemctl restart studysen-caddy studysen-cloudflared" "$STATE/calls" || fail "tunnel non démarré"
 
+scenario activate-direct
+status=0; STUDYSEN_WORK=/nonexistent STUDYSEN_EDGE_CHANGED=1 deploy --activate v1.0.0 || status=$?
+[[ $status == 2 && ! -s "$STATE/calls" ]] || fail "--activate accepté sans déploiement en cours"
+status=0; SSH_ORIGINAL_COMMAND="--activate v1.0.0" deploy --config-stdin || status=$?
+[[ $status == 2 && ! -s "$STATE/calls" ]] || fail "--activate accessible par la clé de la pipeline"
+
 scenario manual-stdin v1.0.0
 # À la main, l'entrée standard n'est jamais lue : pas de blocage, pas de configuration.
 HEALTHY="$registry:v1.1.0" PATH="$work/bin:$PATH" STUDYSEN_HEALTH_ATTEMPTS=2 \
     bash "$root/deploy/deploy.sh" v1.1.0 > "$STATE/out" 2>&1 <<< "IAM_DOMAINS=pirate.fr" || fail "déploiement manuel"
 { [[ ! -e $(env_file api.env) ]] && ! grep -q "podman create" "$STATE/calls"; } || fail "entrée standard lue sans --config-stdin"
 
-echo "Déploiement : 13 scénarios réussis"
+echo "Déploiement : 15 scénarios réussis"

@@ -82,29 +82,6 @@ Un tunnel **par service** : si un autre `cloudflared` tourne déjà sur le serve
 
 Le jeton du tunnel n'est **pas** un jeton d'API Cloudflare : n'en créer aucun.
 
-### Réserver l'API aux testeurs du pilote
-
-Le MVP ne doit pas être ouvert sur Internet. Avec Cloudflare Access, seuls les téléphones des testeurs, équipés de l'application Cloudflare One (WARP) et inscrits dans ton organisation Zero Trust, atteignent l'API. Les autres requêtes sont refusées chez Cloudflare et n'arrivent jamais au serveur. Rien ne change sur le serveur ni dans l'application.
-
-1. *Zero Trust* → *Settings* → *WARP Client* → *Device enrollment permissions* : règle *Allow* sur les adresses des testeurs. Activer **WARP authentication identity**.
-2. *Access* → *Service auth* → *Service Tokens* → créer `studysen-pipeline`. Noter le *Client ID* et le *Client Secret*.
-3. *Access* → *Applications* → *Add* → *Self-hosted*, domaine `api.studysen.fr`, avec deux règles :
-   - *Allow* : les adresses des testeurs ;
-   - *Service Auth* : le jeton `studysen-pipeline`.
-
-   Dans les réglages de l'application, autoriser l'authentification par la session WARP.
-4. *Settings* → *Access* : renvoyer un **401 aux clients non navigateurs**, au lieu de la page de connexion.
-5. Donner le jeton de service à la pipeline, qui vérifie l'API à travers Access :
-   ```bash
-   gh secret set CF_ACCESS_CLIENT_ID     --repo appen-isen/vie-etu-api --env production
-   gh secret set CF_ACCESS_CLIENT_SECRET --repo appen-isen/vie-etu-api --env production
-   ```
-6. Chaque testeur installe **Cloudflare One** (iOS ou Android) et rejoint l'organisation avec son adresse.
-
-Vérifier depuis un poste sans WARP : `curl -s https://api.studysen.fr/v1/me` doit répondre **sans** `invalid_proof`, ce qui prouve qu'Access bloque. Depuis un téléphone de testeur, l'application fonctionne. La pipeline n'accepte que le `401 invalid_proof` de l'API elle-même : un refus d'Access ne la trompe pas.
-
-Les noms des menus changent souvent chez Cloudflare, et le nombre d'utilisateurs gratuits est à vérifier sur la page des tarifs. Pour ouvrir l'API à tous les étudiants, supprimer l'application Access : rien d'autre à changer.
-
 ## 4. Ouvrir l'accès à la pipeline
 
 Sur ton poste, créer la clé de déploiement et relever l'empreinte du serveur :

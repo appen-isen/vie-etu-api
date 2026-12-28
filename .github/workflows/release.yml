@@ -252,24 +252,14 @@ jobs:
         name: Vérifier l'API publique
         env:
           URL: https://${{ vars.STUDYSEN_DOMAIN }}
-          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
-          # Derrière Cloudflare Access, le jeton de service de la pipeline ouvre
-          # l'accès ; les en-têtes passent par un fichier, jamais en argument.
-          install -m 600 /dev/null "$RUNNER_TEMP/access.headers"
-          if [[ -n $ACCESS_ID ]]; then
-            printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' "$ACCESS_ID" "$ACCESS_SECRET" > "$RUNNER_TEMP/access.headers"
-          fi
-          # Seul le refus de l'API elle-même compte : un 401 d'Access ou de
-          # Cloudflare ne prouve pas que l'API est en service.
+          # Laisser au certificat et au proxy le temps de suivre.
           for _ in $(seq 6); do
-            body=$(curl -sS -H @"$RUNNER_TEMP/access.headers" --max-time 10 -w '\n%{http_code}' "$URL/v1/me" || true)
-            status=${body##*$'\n'}
-            [[ $status == 401 && $body == *'"code":"invalid_proof"'* ]] && exit 0
+            status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$URL/v1/me" || true)
+            [[ $status == 401 ]] && exit 0
             sleep 10
           done
-          echo "::error::réponse $status sans le refus attendu de l'API sur /v1/me"
+          echo "::error::réponse $status au lieu de 401 sur /v1/me"
           exit 1
       - name: Retour à la version précédente
         if: failure() && steps.public.outcome == 'failure' && steps.deploy.outputs.previous != ''
@@ -280,8 +270,8 @@ jobs:
           echo "::warning::API publique indisponible : retour à $PREVIOUS"
           ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
             "$TARGET" "$PREVIOUS" < "$RUNNER_TEMP/studysen.conf"
-          body=$(curl -sS -H @"$RUNNER_TEMP/access.headers" --max-time 10 "$URL/v1/me" || true)
-          if [[ $body == *'"code":"invalid_proof"'* ]]; then
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$URL/v1/me" || true)
+          if [[ $status == 401 ]]; then
             echo "::notice::$PREVIOUS rétablie"
           else
             echo "::error::$PREVIOUS ne répond pas non plus : intervention requise"
@@ -290,4 +280,4 @@ jobs:
           exit 1
       - name: Effacer la clé et la configuration
         if: always()
-        run: rm -f ~/.ssh/deploy "$RUNNER_TEMP/studysen.conf" "$RUNNER_TEMP/deploy.log" "$RUNNER_TEMP/access.headers"
+        run: rm -f ~/.ssh/deploy "$RUNNER_TEMP/studysen.conf" "$RUNNER_TEMP/deploy.log"

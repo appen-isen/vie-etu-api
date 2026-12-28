@@ -35,6 +35,7 @@ L'IAM est active dès que `IAM_EMAIL` est défini :
 
 - `IAM_EMAIL=mailpit` en développement uniquement ;
 - `IAM_EMAIL=smtp` en développement ou en production, avec `IAM_SMTP_HOST`, `IAM_SMTP_PORT` (465, TLS implicite), `IAM_SMTP_USER`, `IAM_SMTP_PASSWORD`, `IAM_SMTP_FROM` (obligatoire en production), `IAM_EMAIL_KEY`, `IAM_OTP_KEY` et `IAM_DOMAINS`.
+- `IAM_SMTP_CA_FILE` (facultatif, mode `smtp`) : chemin absolu d'un fichier PEM d'autorités qui **remplace** les autorités publiques pour vérifier le relais. Réservé au collecteur de l'instance de développement partagée ; la production ne le définit pas.
 
 En production, `IAM_LINK_ORIGIN` doit être une vraie origine HTTPS, et les domaines `*.example.test` sont refusés au démarrage. Sans `IAM_EMAIL`, aucune route de connexion n'existe : il n'y a pas de connexion de démonstration.
 

@@ -2,10 +2,12 @@ package config
 
 import (
 	"bytes"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,6 +26,11 @@ type Email struct {
 	// TrustedProxies liste les proxys inverses dont X-Forwarded-For est lu
 	// pour les limites par IP. Vide : l'adresse TCP du pair fait foi.
 	TrustedProxies []netip.Prefix
+	// SMTPRootCAs remplace les autorités du système pour vérifier le relais,
+	// lu depuis IAM_SMTP_CA_FILE. Nil : autorités publiques du système. Sert
+	// au collecteur de l'instance de développement partagée, dont le
+	// certificat est signé par une autorité créée sur le serveur.
+	SMTPRootCAs *x509.CertPool
 }
 
 var pilotDomain = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.example\.test$`)
@@ -70,6 +77,7 @@ func loadEmail(env string, file map[string]string) (*Email, error) {
 		allowed["IAM_LINK_ORIGIN"] = true
 		allowed["IAM_TRUSTED_PROXIES"] = true
 		allowed["IAM_SMTP_FROM"] = true
+		allowed["IAM_SMTP_CA_FILE"] = true
 	}
 	known := map[string]string{}
 	for key, val := range file {
@@ -165,6 +173,15 @@ func loadEmail(env string, file map[string]string) (*Email, error) {
 				return nil, errors.New("IAM_TRUSTED_PROXIES doit lister des réseaux CIDR stricts")
 			}
 			out.TrustedProxies = append(out.TrustedProxies, prefix)
+		}
+	}
+	if path := value("IAM_SMTP_CA_FILE", ""); path != "" {
+		// Chemin absolu et canonique, comme le socket de DATABASE_URL.
+		clean := filepath.Clean(path)
+		pem, err := os.ReadFile(clean)
+		out.SMTPRootCAs = x509.NewCertPool()
+		if !filepath.IsAbs(path) || clean != path || err != nil || !out.SMTPRootCAs.AppendCertsFromPEM(pem) {
+			return nil, errors.New("IAM_SMTP_CA_FILE doit désigner par un chemin absolu un fichier PEM d'autorités")
 		}
 	}
 	out.SMTPHost, out.SMTPUser, out.SMTPPassword = host, user, password

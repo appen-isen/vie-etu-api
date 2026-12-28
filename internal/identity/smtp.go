@@ -27,7 +27,7 @@ func (d Delivery) Send(ctx context.Context, cfg *config.Email) (err error) {
 	} else {
 		sender, subject = cfg.SMTPFrom, "Connexion Studysen"
 		host = cfg.SMTPHost
-		dialer := &tls.Dialer{Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}}
+		dialer := &tls.Dialer{Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: cfg.SMTPRootCAs}}
 		conn, err = dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, cfg.SMTPPort))
 	}
 	if err != nil {

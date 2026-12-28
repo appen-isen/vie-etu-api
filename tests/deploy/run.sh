@@ -23,7 +23,14 @@ case "$1" in
     cp) mkdir -p "$3/deploy" "$3/scripts" && cp -r "$ROOT/deploy/." "$3/deploy/" &&
         cp "$ROOT/scripts/roles.sql" "$ROOT/scripts/database.psql" "$3/scripts/" ;;
     rm) ;;
-    image) [[ -f "$STATE/tags/$(key "$3")" ]] ;;
+    image)
+        if [[ $2 == inspect ]]; then
+            # Étiquette de version de l'image désignée par le tag.
+            source=$(cat "$STATE/tags/$(key "$3")" 2>/dev/null) || exit 1
+            echo "${source##*:}"
+        else
+            [[ -f "$STATE/tags/$(key "$3")" ]]
+        fi ;;
     tag)
         source=$2
         [[ -f "$STATE/tags/$(key "$2")" ]] && source=$(cat "$STATE/tags/$(key "$2")")
@@ -84,6 +91,7 @@ scenario first
 HEALTHY="$registry:v1.0.0" SSH_ORIGINAL_COMMAND=v1.0.0 deploy || fail "premier déploiement"
 [[ $(tag localhost/studysen-api:current) == "$registry:v1.0.0" ]] || fail "API non promue"
 [[ ! -f "$STATE/tags/localhost_studysen-api_previous" ]] || fail "version précédente inventée"
+! grep -q "version en service avant" "$STATE/out" || fail "version en service inventée au premier déploiement"
 grep -q "systemctl restart studysen-migrate.service" "$STATE/calls" || fail "migration absente"
 [[ $(grep -n migrate.service "$STATE/calls" | cut -d: -f1) -lt $(grep -n api.service "$STATE/calls" | cut -d: -f1) ]] ||
     fail "API redémarrée avant la migration"
@@ -92,6 +100,7 @@ scenario upgrade v1.0.0
 HEALTHY="$registry:v1.1.0" deploy v1.1.0 || fail "mise à jour"
 [[ $(tag localhost/studysen-api:current) == "$registry:v1.1.0" && $(tag localhost/studysen-api:previous) == "$registry:v1.0.0" ]] ||
     fail "tags après mise à jour"
+grep -q "version en service avant le déploiement : v1.0.0$" "$STATE/out" || fail "version en service non annoncée à la pipeline"
 
 scenario migration v1.0.0
 status=0; MIGRATE_FAIL=1 HEALTHY="$registry:v1.1.0" deploy v1.1.0 || status=$?

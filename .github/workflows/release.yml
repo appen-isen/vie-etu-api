@@ -1,0 +1,192 @@
+name: Release
+# Un tag vX.Y.Z sur master publie les images puis déploie après approbation
+# dans l'environnement GitHub « production ». Le lancement manuel redéploie
+# une version déjà publiée (retour arrière), sans reconstruire.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version déjà publiée à redéployer (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  verify:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publier les images
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        name: Vérifier le tag
+        run: |
+          version=$GITHUB_REF_NAME
+          [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $version invalide"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "::error::$version n'est pas sur master"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Construire
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for target in api migrate; do
+            name=$IMAGE
+            [[ $target == migrate ]] && name=$IMAGE-migrate
+            docker build --target "$target" -f Containerfile \
+              --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label org.opencontainers.image.revision="$GITHUB_SHA" \
+              --label org.opencontainers.image.version="$VERSION" \
+              -t "$name:$VERSION" .
+          done
+      - name: Analyser l'image de l'API
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - id: push
+        name: Pousser vers GHCR
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE-migrate:$VERSION"
+          digest() { docker inspect --format '{{index .RepoDigests 0}}' "$1" | cut -d@ -f2; }
+          echo "api=$(digest "$IMAGE:$VERSION")" >> "$GITHUB_OUTPUT"
+          echo "migrate=$(digest "$IMAGE-migrate:$VERSION")" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.api }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}-migrate
+          subject-digest: ${{ steps.push.outputs.migrate }}
+          push-to-registry: true
+
+  existing:
+    name: Vérifier la version à redéployer
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        name: Tag publié sur master et images attestées
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version $VERSION invalide"; exit 1; }
+          git rev-parse -q --verify "refs/tags/$VERSION" > /dev/null || { echo "::error::tag $VERSION absent"; exit 1; }
+          git merge-base --is-ancestor "refs/tags/$VERSION^{commit}" origin/master || { echo "::error::$VERSION n'est pas sur master"; exit 1; }
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for ref in "$IMAGE:$VERSION" "$IMAGE-migrate:$VERSION"; do
+            gh attestation verify "oci://$ref" --repo "$GITHUB_REPOSITORY" > /dev/null ||
+              { echo "::error::$ref absente ou sans attestation de cette pipeline"; exit 1; }
+          done
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Déployer en production
+    needs: [publish, existing]
+    # L'un des deux chemins a réussi, l'autre a été sauté.
+    if: >-
+      always() && !cancelled() && !contains(needs.*.result, 'failure') &&
+      (needs.publish.result == 'success' || needs.existing.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://${{ vars.STUDYSEN_DOMAIN }}
+    steps:
+      - name: Déployer par SSH
+        env:
+          VERSION: ${{ needs.publish.outputs.version || needs.existing.outputs.version }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+          # Configuration envoyée au serveur, qui la valide avant de l'appliquer.
+          STUDYSEN_MODE: ${{ vars.STUDYSEN_MODE }}
+          STUDYSEN_DOMAIN: ${{ vars.STUDYSEN_DOMAIN }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+          IAM_DOMAINS: ${{ vars.IAM_DOMAINS }}
+          IAM_LINK_ORIGIN: ${{ vars.IAM_LINK_ORIGIN }}
+          IAM_SMTP_FROM: ${{ vars.IAM_SMTP_FROM }}
+          IAM_SMTP_HOST: ${{ vars.IAM_SMTP_HOST }}
+          IAM_SMTP_USER: ${{ secrets.IAM_SMTP_USER }}
+          IAM_SMTP_PASSWORD: ${{ secrets.IAM_SMTP_PASSWORD }}
+          TUNNEL_TOKEN: ${{ secrets.TUNNEL_TOKEN }}
+        run: |
+          mode=${STUDYSEN_MODE:-caddy}
+          required=(DEPLOY_HOST DEPLOY_USER STUDYSEN_DOMAIN IAM_DOMAINS IAM_SMTP_FROM IAM_SMTP_USER IAM_SMTP_PASSWORD)
+          if [[ $mode == tunnel ]]; then required+=(TUNNEL_TOKEN); else required+=(ACME_EMAIL); fi
+          missing=()
+          for name in "${required[@]}"; do
+            case $name in
+              DEPLOY_HOST) [[ $TARGET == *@?* ]] || missing+=("$name") ;;
+              DEPLOY_USER) [[ $TARGET == ?*@* ]] || missing+=("$name") ;;
+              *) [[ -n ${!name} ]] || missing+=("$name") ;;
+            esac
+          done
+          ((${#missing[@]} == 0)) || { echo "::error::configuration production incomplète : ${missing[*]}"; exit 1; }
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          config=$(mktemp) && chmod 600 "$config"
+          for name in STUDYSEN_MODE STUDYSEN_DOMAIN ACME_EMAIL IAM_DOMAINS IAM_LINK_ORIGIN IAM_SMTP_FROM \
+            IAM_SMTP_HOST IAM_SMTP_USER IAM_SMTP_PASSWORD TUNNEL_TOKEN; do
+            [[ -z ${!name} ]] || printf '%s=%s\n' "$name" "${!name}"
+          done > "$config"
+          # La clé est limitée côté serveur à studysen-deploy : seule la version
+          # passe en argument, la configuration passe par l'entrée standard.
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "$TARGET" "$VERSION" < "$config"
+          rm -f "$config" ~/.ssh/deploy
+      - name: Vérifier l'API publique
+        env:
+          URL: https://${{ vars.STUDYSEN_DOMAIN }}
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$URL/v1/me")
+          [[ $status == 401 ]] || { echo "::error::réponse $status au lieu de 401 sur /v1/me"; exit 1; }

@@ -1,0 +1,12 @@
+# Seuls go.mod, go.sum, api, cmd, internal, migrations et les fichiers de
+# déploiement entrent dans l'image.
+*
+!go.mod
+!go.sum
+!api/
+!cmd/
+!internal/
+!migrations/
+!deploy/
+!scripts/roles.sql
+!scripts/database.psql

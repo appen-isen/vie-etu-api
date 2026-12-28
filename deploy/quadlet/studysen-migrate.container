@@ -1,0 +1,25 @@
+# Migration ponctuelle avec le rôle studysen_migrator, avant chaque démarrage
+# de l'API. Une migration échouée bloque le démarrage de l'API.
+[Unit]
+Description=Studysen migrations
+Requires=studysen-db.service
+After=studysen-db.service
+
+[Container]
+ContainerName=studysen-migrate
+# Image activée par studysen-deploy (deploy/deploy.sh).
+Image=localhost/studysen-migrate:current
+# Aucun réseau : seul le socket de la base est nécessaire.
+Network=none
+EnvironmentFile=/etc/studysen/migrate.env
+Volume=studysen-db-socket.volume:/run/postgresql
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# La base peut accepter des connexions quelques secondes après son démarrage.
+Restart=on-failure
+RestartSec=5

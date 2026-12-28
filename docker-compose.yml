@@ -1,0 +1,47 @@
+# Environnement de développement local. Voir make setup et make up.
+name: studysen-dev
+services:
+  db:
+    image: docker.io/library/postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    environment:
+      POSTGRES_DB: studysen
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?make setup}
+      MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?make setup}
+      API_PASSWORD: ${API_PASSWORD:?make setup}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./scripts/roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro,z
+      - ./scripts/database.psql:/docker-entrypoint-initdb.d/database.psql:ro,z
+    healthcheck:
+      # Passer par le réseau d’Adminer. Le cluster peut accepter localhost sans mot de passe.
+      test: ["CMD-SHELL", 'PGPASSWORD="$${API_PASSWORD}" psql -Xqw -h db -U studysen_api -d studysen -c "SELECT 1" >/dev/null']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    profiles: ["mail"]
+    environment:
+      MP_DATABASE: ":memory:"
+      MP_MAX_MESSAGES: "100"
+      MP_DISABLE_VERSION_CHECK: "true"
+    ports:
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-11025}:1025"
+      - "127.0.0.1:${MAILPIT_HTTP_PORT:-18025}:8025"
+
+  adminer:
+    image: docker.io/library/adminer:6.3.2@sha256:4a422b3bb2b5b2fc425d955ec45538895581c24aebe2b784b21a89ebdb237c58
+    profiles: ["admin"]
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18081:8080"
+
+volumes:
+  db_data:

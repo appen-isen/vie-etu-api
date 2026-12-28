@@ -1,0 +1,12 @@
+[Unit]
+Description=Sauvegarde de la base Studysen
+Requires=studysen-db.service
+After=studysen-db.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/studysen-backup
+# Un dépôt distant injoignable fait réessayer restic : borner la durée.
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle

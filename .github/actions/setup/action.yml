@@ -1,0 +1,19 @@
+name: Préparer Go et les outils
+description: Installe Go depuis go.mod et les outils épinglés du Makefile, avec cache.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        check-latest: false
+    - id: tools
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .tools/bin
+        key: tools-${{ runner.os }}-${{ hashFiles('Makefile', 'go.mod') }}
+    - if: steps.tools.outputs.cache-hit != 'true'
+      shell: bash
+      run: make tools
+    - shell: bash
+      run: echo "$GITHUB_WORKSPACE/.tools/bin" >> "$GITHUB_PATH"

@@ -731,7 +731,8 @@ Après une nouvelle version des fichiers du dépôt (unités, scripts) : placer 
 | Symptôme | Commande de diagnostic | Cause fréquente |
 | --- | --- | --- |
 | `studysen-api` redémarre en boucle | `journalctl -u studysen-api -n 30 --no-pager` | Variable invalide ou manquante (message explicite), migration absente, droits de rôle trop larges |
-| `studysen-migrate` en échec | `journalctl -u studysen-migrate -n 30 --no-pager` | Mot de passe du migrateur différent de celui du volume, base pas encore prête |
+| `studysen-migrate` en échec | `journalctl -u studysen-migrate -n 30 --no-pager` | Mot de passe du migrateur différent de celui du volume, base pas encore prête. L'unité abandonne après 10 essais en 5 minutes ; `studysen-deploy` la relance |
+| `password authentication failed for user "studysen_migrator"` alors que les fichiers `.env` sont intacts | `journalctl -u studysen-db --no-pager \| grep -E "Permission denied\|Skipping initialization"` | Première initialisation interrompue : la base a redémarré sans ses rôles. Si le volume est vide (aucune migration réussie) : `systemctl stop studysen-migrate studysen-db`, `podman volume rm studysen-db studysen-db-socket`, puis redéployer |
 | `connection to server on socket "/run/postgresql/.s.PGSQL.5432" failed: No such file or directory` | `systemctl status studysen-db` puis `podman volume inspect studysen-db-socket` | Base arrêtée ou pas encore prête (le migrateur réessaie seul), volume du socket absent des unités |
 | `Peer authentication failed for user "postgres"` | — | Commande lancée sans `-u postgres` : utiliser `podman exec -u postgres studysen-db …` |
 | `install.sh` : « installation partielle » ou « le volume studysen-db existe » | `ls -l /etc/studysen` puis `podman volume ls` | Un fichier `.env` a été supprimé : le restaurer depuis une sauvegarde du serveur. Ne supprimer le volume que pour repartir d'une base vide |

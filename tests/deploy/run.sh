@@ -97,10 +97,14 @@ HEALTHY="$registry:v1.0.0" SSH_ORIGINAL_COMMAND=v1.0.0 deploy || fail "premier d
 ! grep -q "version en service avant" "$STATE/out" || fail "version en service inventée au premier déploiement"
 grep -q "systemctl restart studysen-migrate.service" "$STATE/calls" || fail "migration absente"
 [[ $(grep -n "start studysen-db.service" "$STATE/calls" | cut -d: -f1) -lt $(grep -n "healthcheck run studysen-db" "$STATE/calls" | head -1 | cut -d: -f1) &&
-    $(grep -n "healthcheck run studysen-db" "$STATE/calls" | tail -1 | cut -d: -f1) -lt $(grep -n migrate.service "$STATE/calls" | cut -d: -f1) ]] ||
+    $(grep -n "healthcheck run studysen-db" "$STATE/calls" | tail -1 | cut -d: -f1) -lt $(grep -n "restart studysen-migrate.service" "$STATE/calls" | cut -d: -f1) ]] ||
     fail "migration lancée sans attendre la base"
-[[ $(grep -n migrate.service "$STATE/calls" | cut -d: -f1) -lt $(grep -n api.service "$STATE/calls" | cut -d: -f1) ]] ||
+[[ $(grep -n "restart studysen-migrate.service" "$STATE/calls" | cut -d: -f1) -lt $(grep -n api.service "$STATE/calls" | cut -d: -f1) ]] ||
     fail "API redémarrée avant la migration"
+# Une limite de démarrages épuisée par un échec précédent ne bloque pas la migration.
+grep -q "reset-failed studysen-migrate.service" "$STATE/calls" &&
+    [[ $(grep -n "reset-failed studysen-migrate.service" "$STATE/calls" | cut -d: -f1) -lt $(grep -n "restart studysen-migrate.service" "$STATE/calls" | cut -d: -f1) ]] ||
+    fail "compteur de démarrages de la migration non remis à zéro"
 
 scenario database v1.0.0
 status=0; DB_FAIL=1 HEALTHY="$registry:v1.1.0" deploy v1.1.0 || status=$?

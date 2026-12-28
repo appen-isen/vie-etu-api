@@ -202,6 +202,8 @@ fi
 
 log "migration"
 promote localhost/studysen-migrate "$registry-migrate:$version"
+# Un échec précédent peut avoir épuisé la limite de démarrages de l'unité.
+systemctl reset-failed studysen-migrate.service 2> /dev/null || true
 if ! systemctl restart studysen-migrate.service; then
     restore localhost/studysen-migrate
     log "migration échouée : l'API n'a pas été redémarrée"

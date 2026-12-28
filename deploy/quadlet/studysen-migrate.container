@@ -4,6 +4,11 @@
 Description=Studysen migrations
 Requires=studysen-db.service
 After=studysen-db.service
+# Au plus 10 essais en 5 minutes, puis l'unité reste en échec : une erreur
+# durable (mot de passe, rôle absent) ne relance pas la migration sans fin.
+# studysen-deploy remet le compteur à zéro avant chaque déploiement.
+StartLimitIntervalSec=300
+StartLimitBurst=10
 
 [Container]
 ContainerName=studysen-migrate

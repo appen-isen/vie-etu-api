@@ -2,3 +2,10 @@
 # n'écoute sur aucun réseau.
 [Volume]
 VolumeName=studysen-db-socket
+# Propriété de l'utilisateur postgres de l'image (uid et gid 70), quel que soit
+# le conteneur qui monte le volume en premier. Sans cela, un volume créé par
+# root fait échouer la première initialisation (« could not create lock
+# file … Permission denied ») et la base redémarre sans ses rôles. Les autres
+# conteneurs traversent le répertoire (0755) pour joindre le socket (0777).
+User=70
+Group=70

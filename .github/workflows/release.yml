@@ -1,10 +1,19 @@
 name: Release
-# Un tag vX.Y.Z sur master publie les images puis déploie après approbation
-# dans l'environnement GitHub « production ». Le lancement manuel redéploie
-# une version déjà publiée (retour arrière), sans reconstruire.
+# Mise en production automatique et versionnée. Après chaque CI réussie sur
+# master (ci.yml, déclenchée par une fusion), la pipeline calcule la version
+# d'après les Conventional Commits (scripts/release-version.sh) : si aucun
+# fichier déterminant pour la production n'a changé (documentation, tests,
+# workflows…), elle s'arrête là. Sinon elle construit, analyse, publie et
+# atteste les images, crée le tag vX.Y.Z et la release GitHub, puis déploie
+# après approbation dans l'environnement « production ». Aucun test n'est
+# relancé : ils ont bloqué la PR (pr.yml) puis passé après fusion (ci.yml).
+# Si l'API publique ne répond pas après le déploiement, la version précédente
+# est redéployée. Le lancement manuel redéploie une version déjà publiée.
 on:
-  push:
-    tags: ["v*.*.*"]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
   workflow_dispatch:
     inputs:
       version:
@@ -21,16 +30,42 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
+  # Commit testé par la CI ; github.sha désigne la tête de master au moment
+  # de l'événement, qui peut être plus récente.
+  SHA: ${{ github.event.workflow_run.head_sha }}
 
 jobs:
-  verify:
-    if: github.event_name == 'push'
-    uses: ./.github/workflows/ci.yml
+  version:
+    name: Calculer la version
+    # Seule une CI réussie sur un push de master (fusion) déclenche une version.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      previous: ${{ steps.next.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: next
+        name: Fichiers déterminants et Conventional Commits
+        run: |
+          git merge-base --is-ancestor "$SHA" origin/master || { echo "::error::$SHA n'est pas sur master"; exit 1; }
+          bash scripts/release-version.sh "$SHA" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.next.outputs.version == ''
+        run: |
+          echo "::notice::aucun fichier déterminant pour la production modifié : pas de mise en production"
 
   publish:
     name: Publier les images
-    if: github.event_name == 'push'
-    needs: verify
+    needs: version
+    if: needs.version.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -39,43 +74,36 @@ jobs:
       id-token: write
       attestations: write
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ env.SHA }}
           persist-credentials: false
-      - id: version
-        name: Vérifier le tag
-        run: |
-          version=$GITHUB_REF_NAME
-          [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $version invalide"; exit 1; }
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "::error::$version n'est pas sur master"; exit 1; }
-          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Construire
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           for target in api migrate; do
             name=$IMAGE
             [[ $target == migrate ]] && name=$IMAGE-migrate
             docker build --target "$target" -f Containerfile \
               --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-              --label org.opencontainers.image.revision="$GITHUB_SHA" \
+              --label org.opencontainers.image.revision="$SHA" \
               --label org.opencontainers.image.version="$VERSION" \
               -t "$name:$VERSION" .
           done
       - name: Analyser l'image de l'API
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+          image-ref: ${{ env.IMAGE }}:${{ needs.version.outputs.version }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
       - id: push
         name: Pousser vers GHCR
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
@@ -94,6 +122,33 @@ jobs:
           subject-name: ${{ env.IMAGE }}-migrate
           subject-digest: ${{ steps.push.outputs.migrate }}
           push-to-registry: true
+
+  tag:
+    name: Créer le tag et la release
+    # Le tag n'existe qu'une fois les images publiées et attestées.
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+      - name: Tag annoté et notes de version
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$VERSION" -m "Studysen $VERSION" "$SHA"
+          git push origin "refs/tags/$VERSION"
+          notes=(--generate-notes)
+          [[ -z $PREVIOUS ]] || notes+=(--notes-start-tag "$PREVIOUS")
+          gh release create "$VERSION" --verify-tag --title "Studysen $VERSION" "${notes[@]}"
 
   existing:
     name: Vérifier la version à redéployer
@@ -129,23 +184,23 @@ jobs:
 
   deploy:
     name: Déployer en production
-    needs: [publish, existing]
+    needs: [publish, tag, existing]
     # L'un des deux chemins a réussi, l'autre a été sauté.
     if: >-
       always() && !cancelled() && !contains(needs.*.result, 'failure') &&
-      (needs.publish.result == 'success' || needs.existing.result == 'success')
+      (needs.tag.result == 'success' || needs.existing.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: production
       url: https://${{ vars.STUDYSEN_DOMAIN }}
+    env:
+      TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
     steps:
-      - name: Déployer par SSH
+      - name: Préparer la connexion et la configuration
         env:
-          VERSION: ${{ needs.publish.outputs.version || needs.existing.outputs.version }}
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
           # Configuration envoyée au serveur, qui la valide avant de l'appliquer.
           STUDYSEN_MODE: ${{ vars.STUDYSEN_MODE }}
           STUDYSEN_DOMAIN: ${{ vars.STUDYSEN_DOMAIN }}
@@ -174,19 +229,55 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          config=$(mktemp) && chmod 600 "$config"
+          install -m 600 /dev/null "$RUNNER_TEMP/studysen.conf"
           for name in STUDYSEN_MODE STUDYSEN_DOMAIN ACME_EMAIL IAM_DOMAINS IAM_LINK_ORIGIN IAM_SMTP_FROM \
             IAM_SMTP_HOST IAM_SMTP_USER IAM_SMTP_PASSWORD TUNNEL_TOKEN; do
             [[ -z ${!name} ]] || printf '%s=%s\n' "$name" "${!name}"
-          done > "$config"
+          done > "$RUNNER_TEMP/studysen.conf"
+      - id: deploy
+        name: Déployer par SSH
+        env:
+          VERSION: ${{ needs.publish.outputs.version || needs.existing.outputs.version }}
+        run: |
           # La clé est limitée côté serveur à studysen-deploy : seule la version
           # passe en argument, la configuration passe par l'entrée standard.
+          set -o pipefail
           ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
-            "$TARGET" "$VERSION" < "$config"
-          rm -f "$config" ~/.ssh/deploy
-      - name: Vérifier l'API publique
+            "$TARGET" "$VERSION" < "$RUNNER_TEMP/studysen.conf" | tee "$RUNNER_TEMP/deploy.log"
+          previous=$(sed -n 's/.* version en service avant le déploiement : \(v[0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' "$RUNNER_TEMP/deploy.log")
+          if [[ -n $previous && $previous != "$VERSION" ]]; then
+            echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          fi
+      - id: public
+        name: Vérifier l'API publique
         env:
           URL: https://${{ vars.STUDYSEN_DOMAIN }}
         run: |
-          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$URL/v1/me")
-          [[ $status == 401 ]] || { echo "::error::réponse $status au lieu de 401 sur /v1/me"; exit 1; }
+          # Laisser au certificat et au proxy le temps de suivre.
+          for _ in $(seq 6); do
+            status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$URL/v1/me" || true)
+            [[ $status == 401 ]] && exit 0
+            sleep 10
+          done
+          echo "::error::réponse $status au lieu de 401 sur /v1/me"
+          exit 1
+      - name: Retour à la version précédente
+        if: failure() && steps.public.outcome == 'failure' && steps.deploy.outputs.previous != ''
+        env:
+          PREVIOUS: ${{ steps.deploy.outputs.previous }}
+          URL: https://${{ vars.STUDYSEN_DOMAIN }}
+        run: |
+          echo "::warning::API publique indisponible : retour à $PREVIOUS"
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "$TARGET" "$PREVIOUS" < "$RUNNER_TEMP/studysen.conf"
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$URL/v1/me" || true)
+          if [[ $status == 401 ]]; then
+            echo "::notice::$PREVIOUS rétablie"
+          else
+            echo "::error::$PREVIOUS ne répond pas non plus : intervention requise"
+          fi
+          # Le job reste en échec : la version demandée n'est pas en service.
+          exit 1
+      - name: Effacer la clé et la configuration
+        if: always()
+        run: rm -f ~/.ssh/deploy "$RUNNER_TEMP/studysen.conf" "$RUNNER_TEMP/deploy.log"

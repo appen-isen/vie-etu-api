@@ -73,8 +73,17 @@ install_script() {
 
 # --- Compte de déploiement de la pipeline ----------------------------------
 if [[ -n $ci_key ]]; then
-    [[ $ci_key =~ ^ssh-ed25519\ AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{48}(\ [A-Za-z0-9@._-]{1,64})?$ ]] ||
-        die "--ci-key : clé publique ed25519 attendue, sur une ligne"
+    # Une seule ligne, sans option (from=, command=…) ni caractère spécial :
+    # la commande imposée est ajoutée ici, jamais fournie par l'appelant.
+    [[ $ci_key =~ ^(ssh-ed25519\ AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{48}|ssh-rsa\ AAAAB3NzaC1yc2E[A-Za-z0-9+/]{100,2000}={0,2})(\ [A-Za-z0-9@._-]{1,64})?$ ]] ||
+        die "--ci-key : clé publique ed25519 ou RSA attendue, sur une ligne"
+    # ssh-keygen décode la clé et en donne la taille : une clé tronquée ou une
+    # clé RSA de moins de 3072 bits est refusée.
+    command -v ssh-keygen > /dev/null || die "ssh-keygen est requis pour vérifier --ci-key"
+    read -r bits _ < <(printf '%s\n' "$ci_key" | ssh-keygen -lf - 2> /dev/null) || die "--ci-key : clé publique illisible"
+    if [[ $ci_key == ssh-rsa\ * ]] && ! ((bits >= 3072)); then
+        die "--ci-key : clé RSA de $bits bits, 3072 au minimum (ssh-keygen -t rsa -b 4096)"
+    fi
     install -d -m 0755 "$sbin" "$destdir/etc/sudoers.d"
     install_script "$src/deploy/deploy.sh" studysen-deploy
     id studysen-deploy > /dev/null 2>&1 ||

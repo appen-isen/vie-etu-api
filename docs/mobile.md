@@ -74,7 +74,7 @@ npm i zod@4.6.7 @tanstack/react-query@5.109.0
 ```ts
 import { defineConfig } from '@hey-api/openapi-ts';
 
-const ref = process.env.OPENAPI_REF ?? 'develop';   // build publié : OPENAPI_REF=v0.2.4
+const ref = process.env.OPENAPI_REF ?? 'develop';   // build publié : OPENAPI_REF=v0.3.0
 
 export default defineConfig({
   input: `https://raw.githubusercontent.com/appen-isen/vie-etu-api/${ref}/api/openapi.json`,

@@ -1,6 +1,6 @@
 # Sessions et connexion mobile
 
-Ce document s'adresse aux développeurs de l'application mobile. Il décrit comment se connecter une seule fois puis rester connecté, sans mot de passe. Les règles de sécurité viennent de l'[ADR 0005](adr/0005-iam-sans-mot-de-passe.md#sessions-et-audit) ; les opérations sont dans le [contrat OpenAPI](../api/openapi.json), tag `auth`.
+Ce document s'adresse aux développeurs de l'application mobile ; la génération du client est décrite dans [mobile.md](mobile.md). Il décrit comment se connecter une seule fois puis rester connecté, sans mot de passe. Les règles de sécurité viennent de l'[ADR 0005](adr/0005-iam-sans-mot-de-passe.md#sessions-et-audit) ; les opérations sont dans le [contrat OpenAPI](../api/openapi.json), tag `auth`.
 
 ## Parcours de connexion
 

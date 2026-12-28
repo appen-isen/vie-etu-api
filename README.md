@@ -17,7 +17,7 @@ API de la plateforme de vie étudiante Studysen, portée par le club APPEN de l'
 | Heures d'engagement | Missions, déclaration, prévalidation, approbation, registre | [heures](docs/heures.md) |
 | Rôles | Permissions par club, campus et promotion ; administrateur APPEN unique | [rôles](docs/roles.md) |
 
-Le contrat est décrit en OpenAPI 3.1 dans [`api/openapi.json`](api/openapi.json).
+Le contrat est décrit en OpenAPI 3.1 dans [`api/openapi.json`](api/openapi.json) ; le client mobile en est généré ([docs/mobile.md](docs/mobile.md)).
 
 ## Quick Start
 
@@ -42,7 +42,7 @@ Un seul serveur Linux avec Podman, PostgreSQL sans réseau et Caddy (HTTPS autom
 - **Avec la pipeline (recommandé)** : saisir la configuration dans l'environnement GitHub `production`, préparer le serveur une fois avec `./deploy/install.sh --ci-key '<clé publique>'`, puis fusionner sur `master` : la pipeline ignore les changements sans effet sur la production (documentation, tests), calcule la version depuis les Conventional Commits, crée le tag et déploie après approbation.
 - **À la main** : `./deploy/install.sh v0.1.0` depuis un clone du dépôt sur le serveur ; le script pose six questions et génère tous les secrets.
 
-Les sauvegardes chiffrées, le Cloudflare Tunnel (optionnel) et le retour arrière sont décrits dans le [guide de mise en production](docs/deploiement.md).
+Installation pas à pas : [guide de mise en production](docs/deploiement.md). Mises à jour, retour arrière, sauvegardes et pannes : [exploitation](docs/exploitation.md).
 
 ## Architecture
 
@@ -61,7 +61,9 @@ deploy/      installation, Quadlet, Caddy, sauvegardes, déploiement
 | Sujet | Document |
 | --- | --- |
 | Développement local, configuration, restauration | [docs/developpement.md](docs/developpement.md) |
-| Mise en production, pipeline, sauvegardes | [docs/deploiement.md](docs/deploiement.md) |
+| Brancher l'application mobile (client généré) | [docs/mobile.md](docs/mobile.md) |
+| Mise en production | [docs/deploiement.md](docs/deploiement.md) |
+| Exploitation : versions, retour arrière, sauvegardes, pannes | [docs/exploitation.md](docs/exploitation.md) |
 | Rôles et permissions | [docs/roles.md](docs/roles.md) |
 | Décisions d'architecture | [docs/adr/](docs/adr/) |
 | Analyse des menaces | [docs/security/menaces.md](docs/security/menaces.md) |

@@ -1,9 +1,12 @@
 name: CI
+# Après fusion, une seule fois par commit : format, analyse statique, code
+# mort, contrat OpenAPI et dépendances. Les vérifications qui protègent la
+# production ont déjà bloqué la PR (pr.yml). En cas d'échec sur un push, une
+# PR de retour arrière est ouverte automatiquement ; elle reste soumise à la
+# revue et aux protections de branche, rien n'est poussé sur la branche.
 on:
-  pull_request:
   push:
-    branches: [master, main, develop, release]
-  workflow_call:
+    branches: [master, develop]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   quality:
@@ -26,86 +29,45 @@ jobs:
       - run: make fmt-check vet build lint docs
       - run: go mod tidy -diff
 
-  tests:
-    name: Tests unitaires et concurrence
+  revert:
+    name: Ouvrir une PR de retour arrière
+    needs: quality
+    if: failure() && github.event_name == 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: make test test-deploy
-      - run: go test -race ./...
-
-  security:
-    name: Vulnérabilités et secrets
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: make security
-
-  integration:
-    name: Intégration PostgreSQL et couverture
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: make coverage-all
+      - name: Annuler le commit en échec
         env:
-          CONTAINER_ENGINE: docker
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: couverture
-          path: coverage.all.out
-          retention-days: 14
-
-  image:
-    name: Image et analyse
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Construire les images
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          docker build --target api -t studysen-api:ci -f Containerfile .
-          docker build --target migrate -t studysen-migrate:ci -f Containerfile .
-      - name: Analyser l'image de l'API
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: studysen-api:ci
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: "1"
-      - name: Valider les Caddyfiles
-        env:
-          CADDY: docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
-        run: |
-          docker run --rm -e STUDYSEN_DOMAIN=api.example.org -e ACME_EMAIL=ops@example.org \
-            -v "$PWD/deploy:/cfg:ro" "$CADDY" caddy validate --config /cfg/Caddyfile --adapter caddyfile
-          docker run --rm -v "$PWD/deploy:/cfg:ro" "$CADDY" caddy validate --config /cfg/Caddyfile.tunnel --adapter caddyfile
-      - name: Valider les unités Quadlet et systemd
-        run: |
-          systemd-analyze verify deploy/systemd/*.timer
-          generator=/usr/libexec/podman/quadlet
-          if [[ ! -x $generator ]]; then
-            echo "::warning::générateur Quadlet absent du runner, validation non exécutée"
+          short=${GITHUB_SHA::8}
+          branch=revert/$short
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "::notice::la PR de retour arrière $branch existe déjà"
             exit 0
           fi
-          QUADLET_UNIT_DIRS="$PWD/deploy/quadlet" "$generator" -dryrun -user > /dev/null
-          tunnel=$(mktemp -d)
-          # Deux copies : la variante tunnel remplace studysen-caddy.container,
-          # ce que cp refuse dans une seule commande.
-          cp deploy/quadlet/* "$tunnel"
-          cp deploy/quadlet-tunnel/* "$tunnel"
-          QUADLET_UNIT_DIRS="$tunnel" "$generator" -dryrun -user > /dev/null
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          # Un commit de fusion s'annule par rapport à son premier parent.
+          parents=$(git rev-list --parents -n 1 "$GITHUB_SHA" | wc -w)
+          if ((parents > 2)); then
+            git revert --no-edit -m 1 "$GITHUB_SHA"
+          else
+            git revert --no-edit "$GITHUB_SHA"
+          fi
+          git push origin "$branch"
+          subject=$(git log -1 --format=%s "$GITHUB_SHA")
+          gh pr create --base "$BASE" --head "$branch" \
+            --title "revert: ${subject:0:60}" \
+            --body "Les vérifications après fusion ont échoué sur $GITHUB_SHA : $RUN_URL
+
+          Cette PR annule ce commit. La fusionner rétablit l'état précédent ; la fermer si un correctif est poussé à la place."

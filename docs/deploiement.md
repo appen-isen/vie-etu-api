@@ -301,11 +301,16 @@ Les campus et promotions suivants se créent ensuite par l'API (`POST /v1/admin/
 
 ## Pipeline jusqu'à la production
 
-| Workflow | Déclencheur | Rôle |
-| --- | --- | --- |
-| `ci.yml` | PR, push sur `master`, appel par la release | Jobs parallèles : format, lint, contrat ; tests et `-race` ; govulncheck et Gitleaks ; intégration PostgreSQL et couverture ; construction des images, analyse Trivy, validation Quadlet |
-| `release.yml` | tag `vX.Y.Z` présent sur `master` | Rejoue toute la CI, construit, analyse et publie les deux images sur GHCR avec attestation de provenance, puis déploie après approbation |
-| `release.yml` (lancement manuel) | *Run workflow* avec une version | Redéploie une version déjà publiée, sans reconstruire : retour arrière ou réapplication de la configuration |
+Chaque vérification tourne **une seule fois** par changement :
+
+| Workflow | Déclencheur | Rôle | En cas d'échec |
+| --- | --- | --- | --- |
+| `pr.yml` | PR vers `master` ou `develop` | Ce qui protège la production : tests unitaires, `-race` et scripts serveur ; govulncheck et Gitleaks ; intégration PostgreSQL et couverture ; construction des images, Trivy, validation Caddy, Quadlet et systemd | La PR ne peut pas être fusionnée (jobs exigés par la protection de branche) |
+| `ci.yml` | push sur `master` ou `develop` (après fusion) | Le reste : format, `go vet`, golangci-lint, Staticcheck et code mort, actionlint, contrat OpenAPI, `go mod tidy` | Une **PR de retour arrière** est ouverte automatiquement (`revert/<commit>`) |
+| `release.yml` | tag `vX.Y.Z` présent sur `master` | Ne relance aucun test : attend que `ci.yml` ait réussi sur le commit du tag, puis construit, analyse et publie les deux images sur GHCR avec attestation de provenance, et déploie après approbation | Tag refusé si la CI du commit a échoué ; après déploiement, **retour automatique à la version précédente** si l'API publique ne répond pas |
+| `release.yml` (lancement manuel) | *Run workflow* avec une version | Redéploie une version déjà publiée, sans reconstruire : retour arrière ou réapplication de la configuration | Version refusée si le tag n'est pas sur `master` ou si les images ne sont pas attestées |
+
+Les retours arrière restent sous contrôle humain là où ils touchent au code : la PR de retour arrière n'est fusionnée qu'après revue (la fermer si un correctif arrive à la place). GitHub ne lance pas les workflows sur une PR ouverte par le jeton de la pipeline : pour obtenir les vérifications de `pr.yml` sur cette PR, la fermer puis la rouvrir. Activer *Settings → Actions → General → Allow GitHub Actions to create and approve pull requests* pour que la pipeline puisse l'ouvrir.
 
 Avec la pipeline, **toute la configuration vit dans l'environnement GitHub `production`** : on n'installe rien à la main sur le serveur au-delà d'une préparation unique, et un changement de configuration se fait dans GitHub puis par un déploiement. Le job de déploiement, approuvé par le mainteneur :
 
@@ -318,7 +323,7 @@ Avec la pipeline, **toute la configuration vit dans l'environnement GitHub `prod
    - applique la configuration ; au premier déploiement, il génère sur le serveur les mots de passe de la base et les clés IAM ;
    - migre, redémarre l'API puis Caddy et vérifie la santé ;
 5. en cas d'échec de santé, il remet en service l'image **et la configuration** précédentes ;
-6. le job contrôle enfin que l'API publique répond `401` sur `/v1/me`.
+6. le job contrôle enfin que l'API publique répond `401` sur `/v1/me` (six essais sur une minute). Sinon, il redéploie la version qui était en service avant, annoncée par le serveur au début du déploiement, avec la configuration actuelle, et le job reste en échec.
 
 Toutes les actions sont épinglées par empreinte et tenues à jour par Dependabot.
 
@@ -403,7 +408,7 @@ Dans l'interface :
 
 1. *Settings → Environments → New environment* `production` : cocher *Required reviewers* (le mainteneur), et dans *Deployment branches and tags* n'autoriser que les tags `v*` (et `master` pour le lancement manuel).
 2. Dans cet environnement, ajouter les variables et secrets du [tableau](#variables-et-secrets-de-lenvironnement-production).
-3. *Settings → Rules → Rulesets* : protéger `master` (jobs de `ci.yml` exigés, pas de push direct) et les tags `v*` (voir ci-dessous).
+3. *Settings → Rules → Rulesets* : protéger `master` (pas de push direct, branche à jour avant fusion, jobs de `pr.yml` exigés : *Tests unitaires, concurrence et scripts serveur*, *Vulnérabilités et secrets*, *Intégration PostgreSQL et couverture*, *Image et analyse*) et les tags `v*` (voir ci-dessous).
 
 Ou avec la CLI GitHub (`gh auth login` au préalable), depuis le poste d'administration :
 

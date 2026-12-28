@@ -114,6 +114,14 @@ work=$(mktemp -d)
 container=''
 trap '[[ -z $container ]] || podman rm "$container" > /dev/null 2>&1; rm -rf -- "$work"' EXIT
 
+# La pipeline relit cette ligne pour revenir à cette version si l'API
+# publique ne répond pas après le déploiement.
+running=$(podman image inspect localhost/studysen-api:current \
+    --format '{{index .Config.Labels "org.opencontainers.image.version"}}' 2> /dev/null || true)
+if [[ $running =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    log "version en service avant le déploiement : $running"
+fi
+
 log "téléchargement de $version"
 podman pull "$registry:$version"
 podman pull "$registry-migrate:$version"

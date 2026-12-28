@@ -1,0 +1,145 @@
+name: Développement
+# Instance de développement partagée (api-dev) : après chaque CI réussie sur
+# develop, construit, analyse et publie les images dev-<commit>, puis les
+# déploie sans approbation sur l'instance studysen-dev du serveur. Aucune
+# version ni tag : la production (release.yml) ne part que de master. Données
+# fictives uniquement ; l'API tourne en mode production (ADR 0004).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Le dernier commit de develop l'emporte : un déploiement plus ancien en
+# attente est annulé.
+concurrency:
+  group: development
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  publish:
+    name: Publier les images de développement
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tag
+        name: Commit de develop
+        run: |
+          git merge-base --is-ancestor "$SHA" origin/develop || { echo "::error::$SHA n'est pas sur develop"; exit 1; }
+          echo "tag=dev-${SHA::12}" >> "$GITHUB_OUTPUT"
+      - name: Construire
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          for target in api migrate; do
+            name=$IMAGE
+            [[ $target == migrate ]] && name=$IMAGE-migrate
+            docker build --target "$target" -f Containerfile \
+              --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label org.opencontainers.image.revision="$SHA" \
+              --label org.opencontainers.image.version="$TAG" \
+              -t "$name:$TAG" .
+          done
+      - name: Analyser l'image de l'API
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - id: push
+        name: Pousser vers GHCR
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE-migrate:$TAG"
+          digest() { docker inspect --format '{{index .RepoDigests 0}}' "$1" | cut -d@ -f2; }
+          echo "api=$(digest "$IMAGE:$TAG")" >> "$GITHUB_OUTPUT"
+          echo "migrate=$(digest "$IMAGE-migrate:$TAG")" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.api }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}-migrate
+          subject-digest: ${{ steps.push.outputs.migrate }}
+          push-to-registry: true
+
+  deploy:
+    name: Déployer l'instance de développement
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: development
+      url: https://${{ vars.DEV_DOMAIN }}
+    env:
+      TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+    steps:
+      - name: Préparer la connexion
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TUNNEL_TOKEN: ${{ secrets.TUNNEL_TOKEN }}
+          DEV_DOMAIN: ${{ vars.DEV_DOMAIN }}
+        run: |
+          missing=()
+          [[ $TARGET == ?*@?* ]] || missing+=(DEPLOY_USER DEPLOY_HOST)
+          for name in SSH_KEY KNOWN_HOSTS TUNNEL_TOKEN DEV_DOMAIN; do [[ -n ${!name} ]] || missing+=("$name"); done
+          ((${#missing[@]} == 0)) || { echo "::error::configuration development incomplète : ${missing[*]}"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          install -m 600 /dev/null "$RUNNER_TEMP/dev.conf"
+          printf 'TUNNEL_TOKEN=%s\n' "$TUNNEL_TOKEN" > "$RUNNER_TEMP/dev.conf"
+      - name: Déployer par SSH
+        env:
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: |
+          # La clé ouvre seulement studysen-dev-deploy : l'étiquette en argument,
+          # le jeton du tunnel sur l'entrée standard.
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "$TARGET" "$TAG" < "$RUNNER_TEMP/dev.conf"
+      - name: Vérifier l'API de développement
+        env:
+          URL: https://${{ vars.DEV_DOMAIN }}
+        run: |
+          # Seul le refus de l'API elle-même prouve qu'elle répond derrière le tunnel.
+          for _ in $(seq 6); do
+            body=$(curl -sS --max-time 10 "$URL/v1/me" || true)
+            [[ $body == *'"code":"invalid_proof"'* ]] && exit 0
+            sleep 10
+          done
+          echo "::error::$URL/v1/me ne renvoie pas le refus attendu de l'API"
+          exit 1
+      - name: Effacer la clé et la configuration
+        if: always()
+        run: rm -f ~/.ssh/deploy "$RUNNER_TEMP/dev.conf"

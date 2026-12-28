@@ -101,6 +101,17 @@ healthy() {
     return 1
 }
 
+# database_ready attend que PostgreSQL ait fini de démarrer, y compris sa
+# première initialisation (création des rôles), avant toute migration.
+database_ready() {
+    local i
+    for ((i = 1; i <= attempts * 2; i++)); do
+        podman healthcheck run studysen-db > /dev/null 2>&1 && return 0
+        sleep 2
+    done
+    return 1
+}
+
 # edge_state résume ce qui impose de redémarrer Caddy et le tunnel.
 edge_state() {
     local file
@@ -155,6 +166,13 @@ start_edge() {
         systemctl start "${edge[@]}"
     fi
 }
+
+log "démarrage de la base"
+systemctl start studysen-db.service
+if ! database_ready; then
+    log "base indisponible : rien n'a été migré ni redémarré (journalctl -u studysen-db)"
+    exit 1
+fi
 
 log "migration"
 promote localhost/studysen-migrate "$registry-migrate:$version"

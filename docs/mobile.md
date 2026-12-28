@@ -6,57 +6,52 @@ Ce guide s'adresse aux développeurs de l'application [studysen](https://github.
 
 | | |
 | --- | --- |
-| Pendant le développement | **API locale**, lancée sur ton poste : `http://127.0.0.1:8080`, données fictives ([voir plus bas](#développer-contre-lapi-locale)) |
+| Pendant le développement | **API de développement partagée** : `https://api-dev.studysen.fr`, données fictives, déployée à chaque fusion sur `develop` ([voir plus bas](#développer-avec-lapi-partagée)) |
 | Builds publiés dans les stores | `https://api.studysen.fr` (production), uniquement |
 | Contrat | [`api/openapi.json`](../api/openapi.json) (OpenAPI 3.1), 72 opérations, chacune avec un `operationId` |
-| Documentation interactive | Swagger UI en local : `make run` puis <http://127.0.0.1:8080/swagger/index.html> (absente en production) |
+| Documentation interactive | Swagger UI en local seulement : `make run` puis <http://127.0.0.1:8080/swagger/index.html> |
 | Connexion | Code ou lien par courriel, puis session renouvelable : voir [sessions.md](sessions.md) |
 | Erreurs | Corps JSON `{"code": "…", "request_id": "…"}`. Se fier à `code`, stable, et afficher `request_id` dans les rapports de bug |
 
 Toutes les routes métier exigent une session. Sans jeton, l'API répond `401 {"code":"invalid_proof"}`, même pour lister les clubs.
 
-## Développer contre l'API locale
+## Développer avec l'API partagée
 
-L'API de production sert uniquement l'application publiée dans les stores. Pendant le développement, l'application parle à une API lancée sur ton poste, avec sa propre base, des données fictives et une fausse boîte mail. Rien de ce que tu fais en développement n'atteint la production.
+L'API de production sert uniquement l'application publiée dans les stores. Pour développer, l'équipe mobile utilise une **API de développement partagée**, sur le même serveur mais entièrement séparée de la production : base, comptes, tunnel et secrets distincts. Rien ne nécessite de cloner ni de lancer ce dépôt.
 
-**1. Lancer l'API**, depuis ce dépôt :
+| | |
+| --- | --- |
+| URL | `https://api-dev.studysen.fr`, joignable depuis n'importe quel téléphone ou émulateur, en HTTPS |
+| Version | Le dernier commit de `develop` : une route fusionnée sur `develop` y est disponible quelques minutes plus tard |
+| Comptes | Adresses **fictives** en `<nom>@etu.dev.studysen.fr`. Chaque nouvelle adresse crée un compte. Ne jamais utiliser une vraie adresse |
+| Codes de connexion | Aucun courriel ne part. Ils arrivent dans Mailpit : <https://mail-dev.studysen.fr>, identifiant `equipe`, mot de passe donné par le mainteneur |
+| Données | Un campus, une promotion et trois clubs fictifs. Tout peut être effacé lors d'une remise à zéro |
 
-```bash
-make run      # PostgreSQL, migrations, Mailpit et API sur http://127.0.0.1:8080
-make seed     # une fois : campus, promotion et trois clubs fictifs
-```
+L'API partagée tourne en mode production : pas de Swagger ni de `/dev/context`, comme l'impose l'[ADR 0004](adr/0004-environnements.md).
 
-**2. Choisir l'URL selon l'appareil.** L'API de développement n'écoute que sur `127.0.0.1`, volontairement :
-
-| Appareil | URL de l'API | Remarque |
-| --- | --- | --- |
-| Émulateur Android | `http://10.0.2.2:8080` | `10.0.2.2` désigne le poste depuis l'émulateur |
-| Téléphone Android en USB | `http://127.0.0.1:8080` | après `adb reverse tcp:8080 tcp:8080` |
-| iPhone, ou téléphone sans câble | URL HTTPS d'un tunnel temporaire | par exemple `cloudflared tunnel --url http://127.0.0.1:8080`, qui affiche une adresse `https://….trycloudflare.com`. Le couper après usage : il rend l'API locale joignable par toute personne qui connaît cette adresse |
-
-Android refuse par défaut le HTTP non chiffré hors build de développement. Si une requête `http://` échoue, l'autoriser **seulement pour le profil de développement**, avec le plugin `expo-build-properties` (`android.usesCleartextTraffic`).
-
-**3. Se connecter.** Les adresses acceptées en développement sont fictives : `<nom>@campus.example.test` ou `<nom>@info.example.test`. Le code à six chiffres n'est pas envoyé : il arrive dans Mailpit, <http://127.0.0.1:18025>, sur ton poste. Chaque nouvelle adresse crée un nouveau compte.
-
-**4. Séparer les environnements dans l'application**, par une variable Expo :
+**Séparer les environnements dans l'application**, par une variable Expo :
 
 ```ts
 // src/config.ts
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:8080';
+export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://api-dev.studysen.fr';
 ```
 
 ```json
 // eas.json : seuls les builds « production » visent l'API de production
 {
   "build": {
-    "development": { "developmentClient": true, "env": { "EXPO_PUBLIC_API_URL": "http://10.0.2.2:8080" } },
-    "preview":     { "env": { "EXPO_PUBLIC_API_URL": "http://10.0.2.2:8080" } },
+    "development": { "developmentClient": true, "env": { "EXPO_PUBLIC_API_URL": "https://api-dev.studysen.fr" } },
+    "preview":     { "env": { "EXPO_PUBLIC_API_URL": "https://api-dev.studysen.fr" } },
     "production":  { "env": { "EXPO_PUBLIC_API_URL": "https://api.studysen.fr" } }
   }
 }
 ```
 
-Puis `createClient({ baseUrl: API_URL, … })`. Les routes en cours de développement dans l'API sont disponibles en local dès qu'elles sont dans le code : il n'est pas nécessaire d'attendre une version publiée.
+Puis `createClient({ baseUrl: API_URL, … })`.
+
+### Pour modifier l'API elle-même : l'API locale
+
+Qui travaille sur une route pas encore fusionnée peut lancer l'API sur son poste, depuis ce dépôt (Go 1.27 et Podman requis) : `make run`, puis `make seed`. Elle écoute volontairement sur `127.0.0.1:8080` : depuis l'émulateur Android, `http://10.0.2.2:8080` ; depuis un téléphone Android en USB, `adb reverse tcp:8080 tcp:8080`. Adresses `<nom>@campus.example.test`, codes dans Mailpit sur <http://127.0.0.1:18025>. Android n'accepte ce HTTP non chiffré qu'en build de développement (`expo-build-properties`, `android.usesCleartextTraffic`).
 
 ## Générer le client
 
@@ -74,15 +69,15 @@ npm i -D @hey-api/openapi-ts@0.99.0
 npm i zod@4.6.7 @tanstack/react-query@5.109.0
 ```
 
-`openapi-ts.config.ts` : en développement, générer depuis l'API locale, pour avoir les routes en cours. Pour un build publié, épingler le contrat sur la **version publiée** (tag) que vise ce build.
+`openapi-ts.config.ts` lit le contrat directement sur GitHub : en développement, celui de `develop`, qui correspond à l'API partagée ; pour un build publié, celui de la **version publiée** (tag) que vise ce build.
 
 ```ts
 import { defineConfig } from '@hey-api/openapi-ts';
 
+const ref = process.env.OPENAPI_REF ?? 'develop';   // build publié : OPENAPI_REF=v0.2.4
+
 export default defineConfig({
-  // Développement : contrat servi par l'API locale (make run).
-  // Build publié : 'https://raw.githubusercontent.com/appen-isen/vie-etu-api/v0.2.4/api/openapi.json'
-  input: process.env.OPENAPI_INPUT ?? 'http://127.0.0.1:8080/swagger/doc.json',
+  input: `https://raw.githubusercontent.com/appen-isen/vie-etu-api/${ref}/api/openapi.json`,
   output: 'src/api',
   plugins: ['@hey-api/client-fetch', 'zod', '@tanstack/react-query'],
 });
@@ -92,7 +87,7 @@ export default defineConfig({
 npx openapi-ts        # régénère src/api ; ne jamais modifier ces fichiers à la main
 ```
 
-Pour suivre une nouvelle version de l'API : changer le tag, régénérer, puis laisser TypeScript signaler ce qui a changé.
+Après une fusion sur `develop`, ou avant un build publié : régénérer, puis laisser TypeScript signaler ce qui a changé.
 
 ## Utiliser le client
 
@@ -138,6 +133,6 @@ Le parcours complet est décrit dans [sessions.md](sessions.md). Côté client, 
 ## Vérifié
 
 - Le client généré depuis le contrat compile en TypeScript strict. Contre l'API, il reçoit `401 invalid_proof` sans session, et les règles zod refusent `" ana"`, un pseudonyme de 65 caractères et `"é"`.
-- Sur l'API locale (`make run`, `make seed`), le parcours complet fonctionne : défi par courriel, code lu dans Mailpit, vérification, profil, session, puis `GET /v1/me` et `GET /v1/clubs`.
-- Non testés ici : l'émulateur, `adb reverse` et le tunnel temporaire.
+- Sur l'API locale comme sur une reproduction de l'API partagée (mode production, configuration de `deploy/dev/install.sh`, vrais conteneurs), le parcours complet fonctionne : défi par courriel, code lu dans Mailpit, vérification, profil, session, puis `GET /v1/clubs`.
+- Non testés ici : l'émulateur et `adb reverse`.
 - Un test du contrat (`make docs`) empêche les motifs qui casseraient le code généré.

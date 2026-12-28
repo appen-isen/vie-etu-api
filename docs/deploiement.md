@@ -197,3 +197,75 @@ EOF
 ```
 
 Recopier `RESTIC_PASSWORD` dans le coffre d'APPEN : sans lui, les sauvegardes sont irrécupérables. Initialisation et restauration : [exploitation.md](exploitation.md#sauvegardes).
+
+## 9. Instance de développement partagée
+
+Une deuxième instance, `api-dev.studysen.fr`, sert à l'équipe mobile pendant le développement ([mobile.md](mobile.md#développer-avec-lapi-partagée)). Elle est déployée à chaque fusion sur `develop`, sans approbation, et reste séparée de la production :
+
+| | Production | Développement |
+| --- | --- | --- |
+| Branche | `master`, avec une version et ton approbation | `develop`, image `dev-<commit>`, automatique |
+| Fichiers et unités | `/etc/studysen`, `studysen-*` | `/etc/studysen-dev`, `studysen-dev-*` |
+| Réseau | `10.89.40.0/24` | `10.89.41.0/24` |
+| Base, tunnel, compte SSH | les siens | les siens : `studysen-dev-db`, tunnel `studysen-dev`, compte `studysen-dev-deploy` |
+| Courriels | Brevo, vraies adresses étudiantes | Mailpit : rien ne part, adresses fictives `@etu.dev.studysen.fr` |
+
+L'API y tourne en mode production, comme l'exige l'[ADR 0004](adr/0004-environnements.md). Elle fait confiance au seul certificat de Mailpit grâce à une autorité créée sur le serveur (`IAM_SMTP_CA_FILE`). Prévoir environ 400 Mo de mémoire en plus (`free -h`).
+
+**1. Cloudflare** : créer un **second tunnel**, `studysen-dev`, sans réutiliser celui de la production, et copier son jeton `eyJ…`. Ajouter deux routes, puis vérifier que leurs CNAME sont en **Proxied** :
+
+| Subdomain | Type | URL |
+| --- | --- | --- |
+| `api-dev` | `HTTP` | `studysen-dev-api:8080` |
+| `mail-dev` | `HTTP` | `studysen-dev-mailpit:8025` |
+
+**2. Pare-feu** : les mêmes règles qu'à l'[étape 1](#1-préparer-le-serveur), pour le réseau de développement :
+
+```bash
+sudo ufw allow proto udp from 10.89.41.0/24 to 10.89.41.1 port 53 comment 'DNS Podman studysen-dev'
+sudo ufw allow proto tcp from 10.89.41.0/24 to 10.89.41.1 port 53 comment 'DNS Podman studysen-dev'
+sudo ufw route allow out on "$(ip -o route get 1.1.1.1 | awk '{print $5}')" from 10.89.41.0/24 comment 'sortie conteneurs studysen-dev'
+```
+
+**3. Clé de la pipeline**, distincte de celle de la production. Sur ton poste :
+
+```bash
+ssh-keygen -t ed25519 -N '' -C studysen-dev-ci -f studysen-dev-ci
+```
+
+Sur le serveur, depuis un clone de `develop` :
+
+```bash
+git clone --depth 1 --branch develop https://github.com/appen-isen/vie-etu-api.git vie-etu-api-dev && cd vie-etu-api-dev
+sudo ./deploy/dev/install.sh --ci-key "<contenu de studysen-dev-ci.pub>"
+# attendu : « compte studysen-dev-deploy prêt pour la pipeline »
+```
+
+**4. GitHub** : créer l'environnement `development`, sans approbation, limité à la branche `develop`.
+
+```bash
+env=(--repo appen-isen/vie-etu-api --env development)
+gh variable set DEPLOY_HOST "${env[@]}" --body <ip du serveur>
+gh variable set DEPLOY_USER "${env[@]}" --body studysen-dev-deploy
+gh variable set DEV_DOMAIN  "${env[@]}" --body api-dev.studysen.fr
+gh secret set DEPLOY_SSH_KEY     "${env[@]}" < studysen-dev-ci
+gh secret set DEPLOY_KNOWN_HOSTS "${env[@]}" < known_hosts      # le même fichier que pour la production
+gh secret set TUNNEL_TOKEN       "${env[@]}"                    # le jeton du tunnel studysen-dev
+shred -u studysen-dev-ci
+```
+
+**5. Premier déploiement.** GitHub ne lance automatiquement le workflow `dev.yml` qu'une fois ce fichier présent sur `master`, donc après une première fusion de `develop` vers `master`. Ensuite, chaque fusion sur `develop` déploie l'instance. Pour la lancer à la main :
+
+```bash
+gh workflow run dev.yml --repo appen-isen/vie-etu-api --ref develop
+```
+
+Le journal se termine par `dev-<commit> en service`, et `https://api-dev.studysen.fr/v1/me` répond `401`.
+
+**6. Accès à Mailpit** pour l'équipe : identifiant `equipe`, mot de passe généré sur le serveur et jamais affiché pendant le déploiement :
+
+```bash
+sudo cut -d: -f2- /etc/studysen-dev/mailpit/ui-auth
+```
+
+Le transmettre par un canal privé. Il donne accès aux codes de connexion de **tous** les comptes de développement, ce qui est acceptable seulement parce qu'ils sont fictifs.

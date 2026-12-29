@@ -29,8 +29,9 @@ var (
 	ErrBalance      = errors.New("ajustement rendant le solde négatif")
 )
 
-// Bornes documentées dans docs/heures.md : hypothèses du pilote, pas des
-// règles institutionnelles.
+// Bornes documentées dans la page « Module Missions et heures » de la
+// documentation des mainteneurs : hypothèses du pilote, pas des règles
+// institutionnelles.
 const (
 	maxMinutes = 1440
 	maxText    = 500

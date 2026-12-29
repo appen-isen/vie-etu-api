@@ -1,0 +1,28 @@
+# API de développement partagée : même image et même mode production que
+# l'API publiée (ADR 0004 : le mode dev n'est jamais exposé), avec des données
+# fictives. Ses courriels vont au collecteur studysen-dev-mailpit, vérifié par
+# l'autorité de /etc/studysen-dev/relais-ca.pem (IAM_SMTP_CA_FILE).
+[Unit]
+Description=Studysen développement : API
+Requires=studysen-dev-migrate.service
+After=studysen-dev-migrate.service
+
+[Container]
+ContainerName=studysen-dev-api
+Image=localhost/studysen-dev-api:current
+Network=studysen-dev.network
+EnvironmentFile=/etc/studysen-dev/api.env
+Volume=studysen-dev-db-socket.volume:/run/postgresql
+Volume=/etc/studysen-dev/relais-ca.pem:/etc/studysen/relais-ca.pem:ro,Z
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+PodmanArgs=--memory=192m --pids-limit=256
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

@@ -26,7 +26,8 @@ const (
 )
 
 // grants est la matrice rôle → permissions, hypothèse du pilote documentée
-// dans docs/roles.md. La prévalidation des heures n'y figure pas : elle
+// dans la page « Rôles et permissions » de la documentation des mainteneurs.
+// La prévalidation des heures n'y figure pas : elle
 // revient au président et aux délégués explicites (module hours).
 var grants = map[string][]Permission{
 	"president":             {ManageProfile, ManageTeam, ViewMembers, ReviewMemberships, AssignMissions, DelegateHours, PublishPosts},

@@ -2,9 +2,17 @@
 package config_test
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"appen/vie-etu-api/internal/config"
 )
@@ -15,7 +23,7 @@ func prepare(t *testing.T, env, file string) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	t.Setenv("APP_ENV", env)
-	for _, key := range []string{"DATABASE_URL", "HTTP_PORT", "IAM_EMAIL", "IAM_DOMAINS", "IAM_EMAIL_KEY", "IAM_OTP_KEY", "IAM_OTP_TTL", "IAM_LINK_TTL", "IAM_RESEND_AFTER", "MAILPIT_SMTP_PORT", "MAILPIT_HTTP_PORT", "IAM_SMTP_HOST", "IAM_SMTP_PORT", "IAM_SMTP_USER", "IAM_SMTP_PASSWORD", "IAM_LINK_ORIGIN"} {
+	for _, key := range []string{"DATABASE_URL", "HTTP_PORT", "IAM_EMAIL", "IAM_DOMAINS", "IAM_EMAIL_KEY", "IAM_OTP_KEY", "IAM_OTP_TTL", "IAM_LINK_TTL", "IAM_RESEND_AFTER", "MAILPIT_SMTP_PORT", "MAILPIT_HTTP_PORT", "IAM_SMTP_HOST", "IAM_SMTP_PORT", "IAM_SMTP_USER", "IAM_SMTP_PASSWORD", "IAM_LINK_ORIGIN", "IAM_SMTP_CA_FILE"} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatal(err)
@@ -250,6 +258,42 @@ func TestEmailSMTP(t *testing.T) {
 		t.Setenv("IAM_EMAIL", "smtp")
 		check(t)
 	})
+	t.Run("autorité du relais", func(t *testing.T) {
+		prepare(t, "dev", "DATABASE_URL="+devURL)
+		set(t)
+		cfg, err := config.Load()
+		if err != nil || cfg.Email.SMTPRootCAs != nil {
+			t.Fatal("autorités publiques remplacées sans IAM_SMTP_CA_FILE")
+		}
+		dir := t.TempDir()
+		ca := dir + "/relais-ca.pem"
+		if err := os.WriteFile(ca, testAuthorityPEM(t), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("IAM_SMTP_CA_FILE", ca)
+		if cfg, err := config.Load(); err != nil || cfg.Email.SMTPRootCAs == nil {
+			t.Fatalf("autorité dédiée refusée : %v", err)
+		}
+		notPEM := dir + "/texte.pem"
+		if err := os.WriteFile(notPEM, []byte("pas un certificat"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"relais-ca.pem", dir + "/./relais-ca.pem", dir + "/absent.pem", notPEM} {
+			t.Setenv("IAM_SMTP_CA_FILE", path)
+			if _, err := config.Load(); err == nil {
+				t.Fatalf("IAM_SMTP_CA_FILE=%s accepté", path)
+			}
+		}
+		t.Setenv("IAM_SMTP_CA_FILE", "")
+		t.Setenv("IAM_EMAIL", "mailpit")
+		t.Setenv("IAM_DOMAINS", "campus.example.test")
+		if err := os.WriteFile(".env", []byte("DATABASE_URL="+devURL+"\nIAM_SMTP_CA_FILE="+ca+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := config.Load(); err == nil {
+			t.Fatal("IAM_SMTP_CA_FILE accepté hors du mode smtp")
+		}
+	})
 	for _, tc := range []struct{ key, val string }{
 		{"IAM_SMTP_HOST", ""}, {"IAM_SMTP_HOST", "smtp://hote"}, {"IAM_SMTP_HOST", "hote:465"},
 		{"IAM_SMTP_USER", ""}, {"IAM_SMTP_PASSWORD", ""}, {"IAM_SMTP_PORT", "0"}, {"IAM_SMTP_PORT", "65536"},
@@ -269,4 +313,21 @@ func TestEmailSMTP(t *testing.T) {
 			}
 		})
 	}
+}
+
+// testAuthorityPEM rend une autorité auto-signée au format PEM.
+func testAuthorityPEM(t *testing.T) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "relais de test"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }

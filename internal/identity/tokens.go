@@ -11,7 +11,8 @@ import (
 // ErrNotFound refuse une session absente ou appartenant à un tiers.
 var ErrNotFound = errors.New("session introuvable")
 
-// Durées des sessions mobiles, documentées dans docs/sessions.md. Le jeton
+// Durées des sessions mobiles, documentées dans la page « Sessions et
+// connexion mobile » de la documentation des mainteneurs. Le jeton
 // d'accès reste court ; l'application le renouvelle en arrière-plan, ce qui
 // repousse l'inactivité sans jamais dépasser l'échéance maximale.
 const (

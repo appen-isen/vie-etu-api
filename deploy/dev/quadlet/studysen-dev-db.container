@@ -1,0 +1,28 @@
+# PostgreSQL de l'instance de développement : mêmes règles que la production
+# (aucun réseau, socket Unix, SCRAM), base et volumes distincts.
+[Unit]
+Description=Studysen développement : PostgreSQL
+
+[Container]
+ContainerName=studysen-dev-db
+Image=docker.io/library/postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+Network=none
+Volume=studysen-dev-db.volume:/var/lib/postgresql/data
+Volume=studysen-dev-db-socket.volume:/var/run/postgresql
+Volume=/etc/studysen-dev/initdb:/docker-entrypoint-initdb.d:ro,Z
+Volume=/etc/studysen-dev/pg_hba.conf:/etc/studysen/pg_hba.conf:ro,Z
+EnvironmentFile=/etc/studysen-dev/db.env
+Environment=POSTGRES_DB=studysen
+Exec=postgres -c listen_addresses= -c hba_file=/etc/studysen/pg_hba.conf -c password_encryption=scram-sha-256
+HealthCmd=head -n 1 /var/lib/postgresql/data/postmaster.pid | grep -qx 1 && sed -n 8p /var/lib/postgresql/data/postmaster.pid | grep -q ready
+HealthInterval=10s
+NoNewPrivileges=true
+ShmSize=128m
+PodmanArgs=--memory=256m
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

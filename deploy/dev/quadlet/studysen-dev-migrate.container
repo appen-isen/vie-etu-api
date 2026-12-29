@@ -1,0 +1,23 @@
+[Unit]
+Description=Studysen développement : migrations
+Requires=studysen-dev-db.service
+After=studysen-dev-db.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Container]
+ContainerName=studysen-dev-migrate
+# Image activée par studysen-dev-deploy (deploy/dev/deploy.sh).
+Image=localhost/studysen-dev-migrate:current
+Network=none
+EnvironmentFile=/etc/studysen-dev/migrate.env
+Volume=studysen-dev-db-socket.volume:/run/postgresql
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=5

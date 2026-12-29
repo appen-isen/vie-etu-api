@@ -320,8 +320,8 @@ cat <<EOF
 
 Étapes restantes :
   - vérifier depuis Internet : curl -s -o /dev/null -w '%{http_code}\n' https://<nom public>/v1/me  (attendu : 401)
-  - premier campus et administrateur APPEN : docs/deploiement.md, section « Premier campus et administrateur APPEN »
-  - copie des sauvegardes hors serveur (restic) et pipeline GitHub : docs/deploiement.md
+  - premier campus et administrateur APPEN : documentation des mainteneurs, « Mise en production », étape 7
+  - copie des sauvegardes hors serveur (restic) et pipeline GitHub : même page, étapes 4, 5 et 8
 EOF
 if ((tunnel)); then
     echo "  - fermer les ports 80 et 443 au pare-feu : le trafic arrive par le tunnel"

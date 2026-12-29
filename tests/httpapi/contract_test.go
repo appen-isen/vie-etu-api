@@ -1,10 +1,12 @@
 package httpapi_test
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -30,6 +32,35 @@ func TestContract(t *testing.T) {
 	if ok, problems := v.ValidateDocument(); !ok {
 		t.Fatalf("OpenAPI: %v", problems)
 	}
+
+	// Les clients mobiles sont générés depuis ce contrat (voir le README) : un
+	// motif contenant un caractère non ASCII brut, tel U+2028, donne
+	// une expression régulière JavaScript invalide dans le code généré.
+	t.Run("motifs en ASCII", func(t *testing.T) {
+		var tree any
+		if err := json.Unmarshal(spec, &tree); err != nil {
+			t.Fatal(err)
+		}
+		var walk func(path string, node any)
+		walk = func(path string, node any) {
+			switch n := node.(type) {
+			case map[string]any:
+				for k, child := range n {
+					if s, ok := child.(string); ok && k == "pattern" {
+						if i := strings.IndexFunc(s, func(r rune) bool { return r < 0x20 || r > 0x7e }); i >= 0 {
+							t.Errorf("%s/pattern : caractère %U brut, utiliser une classe comme \\s", path, []rune(s[i:])[0])
+						}
+					}
+					walk(path+"/"+k, child)
+				}
+			case []any:
+				for i, child := range n {
+					walk(path+"/"+strconv.Itoa(i), child)
+				}
+			}
+		}
+		walk("#", tree)
+	})
 
 	for _, tc := range []struct {
 		path, env string

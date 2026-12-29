@@ -1,0 +1,6 @@
+# Socket PostgreSQL de l'instance de développement. Propriété de l'utilisateur
+# postgres de l'image (uid et gid 70), comme en production.
+[Volume]
+VolumeName=studysen-dev-db-socket
+User=70
+Group=70

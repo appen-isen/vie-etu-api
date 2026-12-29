@@ -102,8 +102,8 @@ grep -q "systemctl restart studysen-migrate.service" "$STATE/calls" || fail "mig
 [[ $(grep -n "restart studysen-migrate.service" "$STATE/calls" | cut -d: -f1) -lt $(grep -n api.service "$STATE/calls" | cut -d: -f1) ]] ||
     fail "API redémarrée avant la migration"
 # Une limite de démarrages épuisée par un échec précédent ne bloque pas la migration.
-grep -q "reset-failed studysen-migrate.service" "$STATE/calls" &&
-    [[ $(grep -n "reset-failed studysen-migrate.service" "$STATE/calls" | cut -d: -f1) -lt $(grep -n "restart studysen-migrate.service" "$STATE/calls" | cut -d: -f1) ]] ||
+{ grep -q "reset-failed studysen-migrate.service" "$STATE/calls" &&
+    [[ $(grep -n "reset-failed studysen-migrate.service" "$STATE/calls" | cut -d: -f1) -lt $(grep -n "restart studysen-migrate.service" "$STATE/calls" | cut -d: -f1) ]]; } ||
     fail "compteur de démarrages de la migration non remis à zéro"
 
 scenario database v1.0.0

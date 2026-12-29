@@ -1,0 +1,25 @@
+# Tunnel de l'instance de développement, distinct de celui de la production :
+# un connecteur par tunnel, sinon Cloudflare répartit les requêtes entre deux
+# réseaux qui ne se voient pas. Routes : api-dev → studysen-dev-api:8080,
+# mail-dev → studysen-dev-mailpit:8025.
+[Unit]
+Description=Studysen développement : Cloudflare Tunnel
+Wants=studysen-dev-api.service studysen-dev-mailpit.service
+After=studysen-dev-api.service studysen-dev-mailpit.service
+
+[Container]
+ContainerName=studysen-dev-cloudflared
+Image=docker.io/cloudflare/cloudflared:2026.12.0@sha256:a6be94f4f1c8099e26560097c16155037e23764ac60c1bfb1274a1bf3a01a096
+Network=studysen-dev.network
+EnvironmentFile=/etc/studysen-dev/cloudflared.env
+Exec=tunnel --no-autoupdate --metrics 127.0.0.1:20241 run
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -27,7 +27,8 @@ DATABASE_URL="postgres://studysen_api:\${API_PASSWORD}@127.0.0.1:\${POSTGRES_POR
 IAM_EMAIL_KEY=$lookup
 IAM_OTP_KEY=$otp
 IAM_DOMAINS=campus.example.test,info.example.test
-# Mode smtp (IAM_EMAIL=smtp make run) : décommenter et adapter, voir docs/iam-email.md.
+# Mode smtp (IAM_EMAIL=smtp make run) : décommenter et adapter (page « IAM, preuve par
+# courriel du pilote » de la documentation des mainteneurs).
 # IAM_SMTP_HOST=smtp-relay.brevo.com
 # IAM_SMTP_PORT=465
 # IAM_SMTP_USER=

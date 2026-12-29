@@ -30,7 +30,7 @@ COPY migrations /migrations
 # Fichiers de déploiement de la même version, extraits par studysen-deploy
 # (podman create puis podman cp) : jamais exécutés dans le conteneur.
 COPY deploy /bundle/deploy
-COPY scripts/roles.sql scripts/database.psql /bundle/scripts/
+COPY scripts/roles.sql scripts/database.psql scripts/seed.sql /bundle/scripts/
 ENV GOOSE_DRIVER=postgres GOOSE_MIGRATION_DIR=/migrations
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/goose"]

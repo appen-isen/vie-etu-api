@@ -45,3 +45,8 @@ node_modules
 .vscode/
 .agents/
 AGENTS.md
+
+# Documentation tenue dans Notion, hors du dépôt : seul README.md est suivi.
+docs/
+*.md
+!/README.md

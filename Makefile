@@ -34,7 +34,8 @@ mail:
 	$(COMPOSE) --profile mail up -d --wait --wait-timeout 60 mailpit
 
 # Point d'entrée unique du développement : .env, base, migrations, Mailpit, API.
-# IAM_EMAIL=smtp make run pour tester le relais SMTP réel (voir docs/iam-email.md).
+# IAM_EMAIL=smtp make run pour tester le relais SMTP réel (voir la page « IAM, preuve par
+# courriel du pilote » de la documentation des mainteneurs).
 run: env up mail
 	APP_ENV=dev IAM_EMAIL=$(IAM_EMAIL) go run ./cmd/api
 
@@ -92,6 +93,7 @@ test-deploy:
 	bash tests/deploy/backup.sh
 	bash tests/deploy/install.sh
 	bash tests/deploy/release-version.sh
+	bash tests/deploy/dev.sh
 
 vet:
 	go vet ./...

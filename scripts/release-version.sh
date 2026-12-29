@@ -7,8 +7,9 @@
 #
 # Seuls comptent les commits qui modifient un fichier déterminant pour la
 # production : le code et le contrat embarqués dans l'API, les migrations,
-# les dépendances, les images et les fichiers de déploiement. Documentation,
-# tests et workflows ne déclenchent aucune mise en production ; le script
+# les dépendances, les images et les fichiers de déploiement (hors instance
+# de développement, deploy/dev). Documentation, tests et workflows ne
+# déclenchent aucune mise en production ; le script
 # n'écrit alors rien et réussit.
 #
 # Sortie, au format de GITHUB_OUTPUT : version=vX.Y.Z, bump=major|minor|patch|forced,
@@ -26,7 +27,7 @@ git rev-parse -q --verify "$sha^{commit}" > /dev/null || { echo "commit inconnu 
 
 paths=(cmd internal migrations api go.mod go.sum Containerfile .containerignore deploy
     scripts/roles.sql scripts/database.psql
-    ':(exclude,glob)**/*_test.go' ':(exclude)deploy/env.example')
+    ':(exclude,glob)**/*_test.go' ':(exclude)deploy/env.example' ':(exclude)deploy/dev')
 
 previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$sha" 2> /dev/null || true)
 if [[ -n $previous && ! $previous =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

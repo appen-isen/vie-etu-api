@@ -20,7 +20,8 @@ var (
 	ErrNotMember = errors.New("adhésion au club requise")
 )
 
-// Bornes documentées dans docs/heures.md : hypothèses du pilote.
+// Bornes documentées dans la page « Module Missions et heures » de la
+// documentation des mainteneurs : hypothèses du pilote.
 const (
 	maxReferenceMinutes = 6000
 	maxTitle            = 120

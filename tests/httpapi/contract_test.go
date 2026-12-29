@@ -33,7 +33,7 @@ func TestContract(t *testing.T) {
 		t.Fatalf("OpenAPI: %v", problems)
 	}
 
-	// Les clients mobiles sont générés depuis ce contrat (docs/mobile.md) : un
+	// Les clients mobiles sont générés depuis ce contrat (voir le README) : un
 	// motif contenant un caractère non ASCII brut, tel U+2028, donne
 	// une expression régulière JavaScript invalide dans le code généré.
 	t.Run("motifs en ASCII", func(t *testing.T) {
